@@ -8,7 +8,7 @@ icone = "icone.png"
 banniere = "banniere.png"
 teste_en_jeu = false
 
-dependances = ["gsxr_noir"]
+dependances = ["black_gsxr"]
 incompatibles = ["autoroute", "ligne_droite"]
 
 [jeu]

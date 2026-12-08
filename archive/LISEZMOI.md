@@ -2,7 +2,7 @@
 
 Une autoroute **2 × 3 voies en viaduc** de 12 km, de nuit, au-dessus du sud de l'île, sur la
 course **Clypse – section 1** : 368 lampadaires, glissières et terre-plein en béton, trafic
-dans les deux sens, phare sur les GSX-R. Livrée noire : mod `gsxr_noir`, requis.
+dans les deux sens, phare sur les GSX-R. Livrée noire : mod `black_gsxr`, requis.
 
 Mod de référence du **format 2** ([docs/format-mod.md](../../../../docs/format-mod.md),
 [docs/modloader.md](../../../../docs/modloader.md)) : ce dossier est exactement le contenu de
@@ -39,7 +39,7 @@ ghostrider/
 | `demarrer` | la touche `touche_trafic` (F7) appelle `ttm.natif["trafic"].basculer()` |
 | `[jeu] builds` | la DLL lit la table des acteurs à une adresse fixe : seul ce build de `TT3.exe` est accepté |
 | `[dll] modifiees = []` | aucun octet d'un module existant n'est modifié : la DLL ne fait qu'appeler des fonctions exportées du jeu |
-| `dependances`, `incompatibles` | `gsxr_noir` va avec le phare ; `autoroute` et `ligne_droite` posent les mêmes fichiers |
+| `dependances`, `incompatibles` | `black_gsxr` va avec le phare ; `autoroute` et `ligne_droite` posent les mêmes fichiers |
 
 Pas de `fichiers/RACINE/` ni de `ttm.reglages` : le mod n'a rien à poser à côté de `TT3.exe`
 et ne touche pas aux réglages du moteur.
