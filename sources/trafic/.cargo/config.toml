@@ -1,0 +1,8 @@
+# DLL sans CRT (no_std), compilee pour Windows depuis n'importe quel systeme avec le seul lld de Rust :
+#   rustup target add x86_64-pc-windows-msvc
+[build]
+target = "x86_64-pc-windows-msvc"
+
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = ["-Clink-arg=/NODEFAULTLIB", "-Clink-arg=/ENTRY:DllMain"]

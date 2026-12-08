@@ -1,0 +1,33 @@
+	<actor name="Phare" uid="{uid}" frozen="0" masks="5" IconFilename="prefab_16.png" IconHideFilename="prefab_16_grey.png">
+		<Position value="0.0000;-0.8500;0.8000" />
+		<Rotation value="-84.0000;0.0000;0.0000" />
+		<components>
+			<component class="GamePlay::GPVehicleLight">
+				<props>
+					<prop name="Light Type" value="E_HEAD_LIGHT" />
+					<prop name="Parent Socket" value="SK_Main" />
+				</props>
+			</component>
+			<component class="PlayAll::GameServices::SpotLight">
+				<props>
+					<prop name="CastShadows" value="0" />
+					<prop name="Color" value="0.85;0.9;1;1" />
+					<prop name="DepthBias" value="0.001" />
+					<prop name="IES Profile" value="" />
+					<prop name="IES Skin Name" value="" />
+					<prop name="InnerCone" value="25" />
+					<prop name="Intensity" value="{intensite}" />
+					<prop name="LightLayer" value="1" />
+					<prop name="OuterCone" value="50" />
+					<prop name="Radius" value="{portee}" />
+					<prop name="ShadowDistance" value="10" />
+					<prop name="ShadowNearClip" value="1" />
+					<prop name="SlopeScaleDepthBias" value="2" />
+					<prop name="Temperature" value="6000" />
+					<prop name="Use Temperature" value="0" />
+				</props>
+			</component>
+		</components>
+		<IgnoredComponents />
+		<IgnoredChildren />
+	</actor>

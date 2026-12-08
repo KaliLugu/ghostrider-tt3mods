@@ -1,0 +1,71 @@
+format = 2
+id = "ghostrider"
+nom = "GhostRider"
+version = "1"
+auteurs = []
+description = "Autoroute 2x3 voies de nuit en viaduc de 12 km sur Clypse section 1, éclairée, avec trafic dans les deux sens et phare sur les GSX-R."
+icone = "icone.png"
+banniere = "banniere.png"
+teste_en_jeu = false
+
+dependances = ["gsxr_noir"]
+incompatibles = ["autoroute", "ligne_droite"]
+
+[jeu]
+builds = ["675b5155-1e78000"]
+
+[dll]
+ajoutees = [
+  { fichier = "natif/trafic.dll" },
+]
+modifiees = []
+
+[options.phare]
+type = "booleen"
+defaut = true
+description = "Phare sur les cinq GSX-R1000R"
+
+[options.phare_intensite]
+type = "reel"
+defaut = 40.0
+min = 1.0
+max = 200.0
+description = "Intensité du phare"
+
+[options.phare_portee]
+type = "reel"
+defaut = 80.0
+min = 10.0
+max = 300.0
+description = "Portée du phare (m)"
+
+[options.vitesse_lente]
+type = "entier"
+defaut = 90
+min = 0
+max = 250
+description = "Vitesse du trafic sur la voie de droite (km/h)"
+
+[options.vitesse_centrale]
+type = "entier"
+defaut = 110
+min = 0
+max = 250
+description = "Vitesse du trafic sur la voie du milieu (km/h)"
+
+[options.vitesse_rapide]
+type = "entier"
+defaut = 130
+min = 0
+max = 250
+description = "Vitesse du trafic sur la voie de gauche (km/h)"
+
+[options.trafic_au_depart]
+type = "booleen"
+defaut = true
+description = "Le trafic roule dès le lancement du jeu"
+
+[options.touche_trafic]
+type = "touche"
+defaut = "F7"
+description = "Arrête ou relance le trafic"
