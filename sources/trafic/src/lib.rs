@@ -5,9 +5,17 @@
 //!   1. résout les exports de TT3.exe et contrôle leurs RVA (version du jeu) ;
 //!   2. charge l'axe de l'autoroute depuis `donnees/axe.bin` du mod ;
 //!   3. lit les options (vitesses par voie, trafic actif au départ) ;
-//!   4. s'abonne à l'événement `image` et expose `basculer` / `actif` à setup.lua.
-//! À chaque image, les acteurs `Trafic_<A|B>_<s>_<voie*10>[_F|_R]` de la table globale des
-//! acteurs du moteur sont replacés sur l'axe avec `Actor::SetPos` / `Actor::SetRotDeg`.
+//!   4. s'abonne à l'événement `image` et expose `basculer` / `actif` à Lua.
+//! La touche `touche_trafic` est lue par la DLL elle-même à chaque image (fenêtre du jeu active) :
+//! le mod n'a pas besoin de la partie Lua en jeu (`demarrer`) du modloader.
+//! À chaque image, les acteurs `Trafic_<A|B>_<s>_<voie*10>[_<suffixe>]` de la table globale des
+//! acteurs du moteur sont replacés sur l'axe avec `Actor::SetPos` / `Actor::SetRotDeg`, puis la
+//! matrice monde de leurs noeuds et leurs volumes de visibilité sont écrits par la DLL : la scène du
+//! circuit est « statique », le moteur ne les recalcule pas.
+//! Suffixes : `F`, `R` (feux visibles, au même endroit que le véhicule) ; `C<avant>_<haut>` (boîte
+//! de collision cinématique), `P<avant>_<haut>` (projecteur avant), `Q<arriere>_<haut>` (lumière
+//! rouge arrière) : décalages en cm dans le repère du véhicule. Le corps physique des boîtes est
+//! replacé par `Physics::Actor::MoveWorldMatrixDirectly`.
 //! Aucun octet de TT3.exe n'est modifié.
 #![no_std]
 #![allow(static_mut_refs)]
@@ -26,6 +34,17 @@ unsafe extern "system" {
     fn GetFileSize(h: isize, haut: *mut u32) -> u32;
     fn CloseHandle(h: isize) -> i32;
     fn VirtualAlloc(a: *mut c_void, n: usize, kind: u32, prot: u32) -> *mut u8;
+    fn GetCurrentProcessId() -> u32;
+    fn QueryPerformanceCounter(n: *mut i64) -> i32;
+    fn QueryPerformanceFrequency(n: *mut i64) -> i32;
+    fn VirtualQuery(a: *const u8, info: *mut u8, n: usize) -> usize;
+}
+
+#[link(name = "user32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn GetAsyncKeyState(vk: i32) -> i16;
+    fn GetForegroundWindow() -> isize;
+    fn GetWindowThreadProcessId(fenetre: isize, pid: *mut u32) -> u32;
 }
 
 // ---------------------------------------------------------------- ABI ttml, format 2
@@ -166,8 +185,16 @@ struct Veh {
     s0: f32,
     r: f32, // décalage latéral (m, à droite de l'axe)
     v: f32, // vitesse (m/s)
+    avant: f32,   // décalage vers l'avant du véhicule (m)
+    haut: f32,    // décalage vers le haut (m)
+    tangage: f32, // rotation propre autour de x (deg) pour les lumières ; NAN : rotation du véhicule
+    corps: usize, // composant RigidBody (boîte de collision), 0 sinon
+    noeuds: [usize; NOEUDS], // noeud de l'acteur puis ses descendants (parent avant enfants)
+    nn: usize,
+    volumes: u32, // bit j : noeuds[j] est un BoundedVolume (volume de visibilité)
 }
-const VIDE: Veh = Veh { actor: 0, t0: 0.0, sens: 1.0, s0: 0.0, r: 0.0, v: 0.0 };
+const NOEUDS: usize = 8;
+const VIDE: Veh = Veh { actor: 0, t0: 0.0, sens: 1.0, s0: 0.0, r: 0.0, v: 0.0, avant: 0.0, haut: 0.0, tangage: f32::NAN, corps: 0, noeuds: [0; NOEUDS], nn: 0, volumes: 0 };
 
 static mut VEHS: [Veh; MAX] = [VIDE; MAX];
 static mut NV: usize = 0;
@@ -176,19 +203,26 @@ static mut TMP: [Veh; MAX] = [VIDE; MAX];
 static mut BASE: usize = 0;
 static mut SET_POS: usize = 0;
 static mut SET_ROT: usize = 0;
-static mut GET_LM: usize = 0;
-static mut FORCE_WM: usize = 0;
+static mut GET_LM: usize = 0; // Actor::GetLocalMatrix
+static mut FORCE_WM: usize = 0; // GraphNode::ForceWorldMatrix(const Matrix34&)
+#[repr(C, align(16))]
+struct Mat([f32; 12]);
+static mut GN_WORLD: usize = 0; // GraphNode::GetWorldMatrix
+static mut GN_LOCAL: usize = 0; // GraphNode::GetLocalMatrix
+static mut VOLUMES_SUIVIS: i32 = -1;
+static mut DEPLACER_CORPS: usize = 0; // Physics::Actor::MoveWorldMatrixDirectly(const Matrix34&)
+static mut CORPS_SIGNALES: i32 = -1;
 static mut CLOCK: f32 = 0.0;
 static mut FRAME: u32 = 0;
 static mut LAST_FOUND: i32 = -1;
 static mut ACTIF: bool = true;
+// touche qui arrête ou relance le trafic (code virtuel Windows, 0 : aucune), et si elle était enfoncée
+static mut TOUCHE: i32 = 0x76; // F7
+static mut TOUCHE_BAS: bool = false;
 // vitesses (m/s) : voie rapide, centrale, lente
 static mut V_RAPIDE: f32 = 130.0 / 3.6;
 static mut V_CENTRALE: f32 = 110.0 / 3.6;
 static mut V_LENTE: f32 = 90.0 / 3.6;
-
-#[repr(C, align(16))]
-struct Mat([f32; 12]);
 
 // RVA dans TT3.exe (build 675b5155-1e78000) : table globale des acteurs (nombre, pointeur).
 const RVA_NB_ACTEURS: usize = 0x1bb3854;
@@ -196,6 +230,13 @@ const RVA_ACTEURS: usize = 0x1bb3858;
 // RVA attendus des exports : contrôle supplémentaire de la version du jeu.
 const RVA_SETPOS: usize = 0x658080;
 const RVA_SETROTDEG: usize = 0x658250;
+// Collision : vtable de GameServices::RigidBody (posée par son constructeur, RVA 0x873d40) et
+// table de l'énumération RigidBodyType (champ +0xc8 du composant) ; ActorGroup en +0x48
+// (nombre en +4, tableau en +8) ; Physics::Actor : drapeaux en +0x34 (bit 1 : cinématique),
+// noeud propriétaire en +0x20. MoveWorldMatrixDirectly = PxRigidActor::setGlobalPose.
+const RVA_RIGIDBODY_VTABLE: usize = 0x15273e0;
+const RVA_RIGIDBODY_ENUM: usize = 0x1bcbfc0;
+const RVA_MOVEWORLDMATRIX: usize = 0x78e260;
 
 unsafe fn rd<T: Copy>(a: usize) -> T {
     core::ptr::read_unaligned(a as *const T)
@@ -217,8 +258,9 @@ fn nombre(p: &[u8], i: &mut usize) -> Option<u32> {
     if *i > d { Some(v) } else { None }
 }
 
-/// `Trafic_A_02600_065` ou `..._F` / `..._R` -> (sens, s0, voie en dm).
-unsafe fn analyser(a: usize) -> Option<(f32, f32, u32)> {
+/// `Trafic_A_02600_065[_<suffixe>]` -> (sens, s0, voie en dm, type, avant (m), haut (m)).
+/// Type : 0 sans suffixe, sinon la lettre du suffixe (`F`, `R`, `C`, `P`, `Q`).
+unsafe fn analyser(a: usize) -> Option<(f32, f32, u32, u8, f32, f32)> {
     let p = nom(a);
     let mut buf = [0u8; 40];
     let mut n = 0;
@@ -241,31 +283,69 @@ unsafe fn analyser(a: usize) -> Option<(f32, f32, u32)> {
     if b.get(i) != Some(&b'_') { return None; }
     i += 1;
     let l = nombre(b, &mut i)?;
-    Some((sens, s as f32, l))
+    let (mut genre, mut avant, mut haut) = (0u8, 0u32, 0u32);
+    if b.get(i) == Some(&b'_') && i + 1 < n {
+        genre = b[i + 1];
+        i += 2;
+        if let Some(x) = nombre(b, &mut i) { avant = x; }
+        if b.get(i) == Some(&b'_') {
+            i += 1;
+            if let Some(x) = nombre(b, &mut i) { haut = x; }
+        }
+    }
+    Some((sens, s as f32, l, genre, avant as f32 / 100.0, haut as f32 / 100.0))
 }
 
 unsafe fn rechercher() {
     let nb: i32 = rd(BASE + RVA_NB_ACTEURS);
     let tab: usize = rd(BASE + RVA_ACTEURS);
     let mut n = 0;
+    let mut corps = 0;
+    let mut volumes = 0i32;
     if tab != 0 && nb > 0 {
         for i in 0..nb as usize {
             let a: usize = rd(tab + i * 8);
             if a == 0 { continue; }
             let p = nom(a);
             if *p != b'T' || *p.add(1) != b'r' || *p.add(5) != b'c' { continue; }
-            if let Some((sens, s0, voie)) = analyser(a) {
+            if let Some((sens, s0, voie, genre, avant, haut)) = analyser(a) {
                 if n >= MAX { break; }
-                let mut t0 = CLOCK;
-                for k in 0..NV {
-                    if VEHS[k].actor == a { t0 = VEHS[k].t0; }
-                }
+                // Position fonction de la seule horloge globale : un acteur recréé par le moteur
+                // reste aligné sur sa voiture et ses feux (_F, _R), qui sont des acteurs distincts.
+                let t0 = 0.0;
                 let v = match voie {
                     0..=45 => V_RAPIDE,
                     46..=80 => V_CENTRALE,
                     _ => V_LENTE,
                 };
-                TMP[n] = Veh { actor: a, t0, sens, s0, r: -sens * (voie as f32 / 10.0), v };
+                // projecteur : -Z local tourné de -82 deg autour de x -> vers l'avant (-y du
+                // véhicule), 8 deg sous l'horizontale ; lumière arrière : vers l'arrière, 30 deg
+                // sous l'horizontale (ordre Rz.Ry.Rx, comme les phares de placer.pl)
+                let (avant, tangage) = match genre {
+                    b'P' => (avant, -82.0),
+                    b'Q' => (-avant, 60.0),
+                    b'C' => (avant, f32::NAN),
+                    _ => (0.0, f32::NAN),
+                };
+                let rb = if genre == b'C' { corps_rigide(a) } else { 0 };
+                if rb != 0 { corps += 1; }
+                let mut ve = Veh { actor: a, t0, sens, s0, r: -sens * (voie as f32 / 10.0), v, avant, haut, tangage, corps: rb, ..VIDE };
+                // noeuds déjà repérés pour cet acteur (contrôles mémoire coûteux : une fois par acteur)
+                let racine: usize = rd(a + 0x70);
+                let mut connu = false;
+                for k in 0..NV {
+                    let p = &VEHS[k];
+                    if p.actor == a && p.nn > 0 && p.noeuds[0] == racine {
+                        ve.noeuds = p.noeuds;
+                        ve.nn = p.nn;
+                        ve.volumes = p.volumes;
+                        connu = true;
+                        break;
+                    }
+                }
+                if !connu { collecter_noeuds(&mut ve); }
+                volumes += ve.volumes.count_ones() as i32;
+                TMP[n] = ve;
                 n += 1;
             }
         }
@@ -276,9 +356,229 @@ unsafe fn rechercher() {
         LAST_FOUND = n as i32;
         log(&[b"trafic: acteurs du trafic trouves = "], Some(n as i64));
     }
+    if corps != CORPS_SIGNALES {
+        CORPS_SIGNALES = corps;
+        log(&[b"trafic: boites de collision trouvees = "], Some(corps as i64));
+    }
+    if volumes != VOLUMES_SUIVIS {
+        VOLUMES_SUIVIS = volumes;
+        log(&[b"trafic: volumes de visibilite suivis = "], Some(volumes as i64));
+    }
+}
+
+// ---------------------------------------------------------------- volumes de visibilité
+// Les acteurs `Trafic_*` sont « Static » dans le PLM : le moteur range leurs noeuds à part et ne
+// recalcule jamais leur volume de visibilité (sphère et boîte monde du `BoundedVolume`, dans son
+// `VolumePool`). Le véhicule est dessiné là où on le met, mais il est éliminé du rendu selon sa
+// place d'origine : il disparaît quand on s'en approche loin de cette place. La DLL déplace donc
+// aussi ces volumes, de la même transformation que le noeud.
+// GraphNode : parent +0x20, premier enfant +0x28, frère suivant +0x30, indice +0x50.
+// BoundedVolume : VolumePool en +0x58, indice dans le pool en +0x64. VolumePool : boîtes monde
+// (+0x08, 15 floats : 3 axes, centre, demi-tailles), sphères monde (+0x28, centre + rayon),
+// nombre (+0x54), noeuds (+0x58), début des statiques (+0x70).
+
+/// Mémoire lisible (VirtualQuery) : évite de lire au hasard dans un noeud qui n'a pas ces champs.
+unsafe fn lisible(a: usize, n: usize) -> bool {
+    if a < 0x10000 { return false; }
+    let mut info = [0u8; 48];
+    if VirtualQuery(a as *const u8, info.as_mut_ptr(), 48) == 0 { return false; }
+    let base: usize = rd(info.as_ptr() as usize);
+    let taille: usize = rd(info.as_ptr() as usize + 24);
+    let etat: u32 = rd(info.as_ptr() as usize + 32);
+    let prot: u32 = rd(info.as_ptr() as usize + 36);
+    etat == 0x1000 && prot & 0xee != 0 && prot & 0x101 == 0 && a + n <= base + taille
+}
+
+/// Le noeud est-il un BoundedVolume (le pool désigné le connaît à son indice) ?
+unsafe fn est_volume(nd: usize) -> bool {
+    if !lisible(nd + 0x58, 0x10) { return false; }
+    let pool: usize = rd(nd + 0x58);
+    let i: i32 = rd(nd + 0x64);
+    if !lisible(pool, 0x78) || i < 0 || i >= rd::<i32>(pool + 0x54) { return false; }
+    let noeuds: usize = rd(pool + 0x58);
+    lisible(noeuds + i as usize * 8, 8) && rd::<usize>(noeuds + i as usize * 8) == nd
+        && lisible(rd::<usize>(pool + 0x08) + i as usize * 0x3c, 0x3c)
+        && lisible(rd::<usize>(pool + 0x28) + i as usize * 0x10, 0x10)
+}
+
+/// Noeud de l'acteur et ses descendants (préordre : parent avant enfants), volumes repérés.
+unsafe fn collecter_noeuds(v: &mut Veh) {
+    let racine: usize = rd(v.actor + 0x70);
+    if racine == 0 || !lisible(racine, 0x68) { return; }
+    let mut pile = [0usize; 16];
+    let mut np = 1;
+    pile[0] = racine;
+    while np > 0 && v.nn < NOEUDS {
+        np -= 1;
+        let nd = pile[np];
+        if !lisible(nd, 0x68) { continue; }
+        if est_volume(nd) { v.volumes |= 1 << v.nn; }
+        v.noeuds[v.nn] = nd;
+        v.nn += 1;
+        let mut e: usize = rd(nd + 0x28);
+        while e != 0 && np < 16 && lisible(e, 0x68) {
+            pile[np] = e;
+            np += 1;
+            e = rd(e + 0x30);
+        }
+    }
+}
+
+/// Produit de matrices 3x4 (rotation 3x3 en lignes, translation en [3], [7], [11]).
+fn mul(a: &[f32; 12], b: &[f32; 12]) -> [f32; 12] {
+    let mut o = [0f32; 12];
+    for i in 0..3 {
+        for j in 0..4 {
+            let mut s = if j == 3 { a[i * 4 + 3] } else { 0.0 };
+            for k in 0..3 { s += a[i * 4 + k] * b[k * 4 + j]; }
+            o[i * 4 + j] = s;
+        }
+    }
+    o
+}
+
+/// Déplace la sphère et la boîte monde du volume `nd` de la transformation `ancienne` -> `nouvelle`.
+unsafe fn deplacer_volume(nd: usize, ancienne: &[f32; 12], nouvelle: &[f32; 12]) {
+    let pool: usize = rd(nd + 0x58);
+    let i: i32 = rd(nd + 0x64);
+    if pool == 0 || i < 0 || i >= rd::<i32>(pool + 0x54) { return; }
+    if rd::<usize>(rd::<usize>(pool + 0x58) + i as usize * 8) != nd { return; }
+    // point monde -> repère du noeud (ancienne, rigide) -> monde (nouvelle)
+    let point = |p: [f32; 3]| -> [f32; 3] {
+        let d = [p[0] - ancienne[3], p[1] - ancienne[7], p[2] - ancienne[11]];
+        let l = [0, 1, 2].map(|k| ancienne[k] * d[0] + ancienne[4 + k] * d[1] + ancienne[8 + k] * d[2]);
+        [0, 1, 2].map(|r| nouvelle[r * 4] * l[0] + nouvelle[r * 4 + 1] * l[1] + nouvelle[r * 4 + 2] * l[2] + nouvelle[r * 4 + 3])
+    };
+    let vecteur = |p: [f32; 3]| -> [f32; 3] {
+        let l = [0, 1, 2].map(|k| ancienne[k] * p[0] + ancienne[4 + k] * p[1] + ancienne[8 + k] * p[2]);
+        [0, 1, 2].map(|r| nouvelle[r * 4] * l[0] + nouvelle[r * 4 + 1] * l[1] + nouvelle[r * 4 + 2] * l[2])
+    };
+    let sph = (rd::<usize>(pool + 0x28) + i as usize * 0x10) as *mut f32;
+    let c = point([*sph, *sph.add(1), *sph.add(2)]);
+    for k in 0..3 { *sph.add(k) = c[k]; }
+    let bo = (rd::<usize>(pool + 0x08) + i as usize * 0x3c) as *mut f32;
+    for ax in 0..3 {
+        let a = vecteur([*bo.add(ax * 3), *bo.add(ax * 3 + 1), *bo.add(ax * 3 + 2)]);
+        for k in 0..3 { *bo.add(ax * 3 + k) = a[k]; }
+    }
+    let c = point([*bo.add(9), *bo.add(10), *bo.add(11)]);
+    for k in 0..3 { *bo.add(9 + k) = c[k]; }
+}
+
+unsafe fn matrice(f: usize, nd: usize) -> [f32; 12] {
+    let g: extern "C" fn(usize) -> *const f32 = core::mem::transmute(f);
+    let p = g(nd);
+    let mut m = [0f32; 12];
+    for k in 0..12 { m[k] = *p.add(k); }
+    m
+}
+
+/// Écrit la matrice monde `m` sur le noeud de l'acteur, en déduit celle de ses descendants, et
+/// déplace leurs volumes de visibilité.
+unsafe fn placer_noeuds(v: &Veh, m: &Mat) {
+    let fw: extern "C" fn(usize, *const Mat) = core::mem::transmute(FORCE_WM);
+    let racine: usize = rd(v.actor + 0x70);
+    if racine == 0 { return; }
+    if v.nn == 0 || v.noeuds[0] != racine {
+        fw(racine, m);
+        return;
+    }
+    let mut monde = [[0f32; 12]; NOEUDS];
+    for j in 0..v.nn {
+        let nd = v.noeuds[j];
+        let nouvelle = if j == 0 {
+            m.0
+        } else {
+            let parent: usize = rd(nd + 0x20);
+            let mut k = 0;
+            while k < j && v.noeuds[k] != parent { k += 1; }
+            if k == j { continue; }
+            mul(&monde[k], &matrice(GN_LOCAL, nd))
+        };
+        monde[j] = nouvelle;
+        let ancienne = matrice(GN_WORLD, nd);
+        let mut buf = Mat([0.0; 12]);
+        buf.0 = nouvelle;
+        fw(nd, &buf);
+        if v.volumes >> j & 1 != 0 { deplacer_volume(nd, &ancienne, &nouvelle); }
+    }
+}
+
+/// Journal de contrôle (quelques images) : noeuds du premier véhicule, drapeaux, volumes.
+unsafe fn diagnostic(v: &Veh, pos: &[f32; 3]) {
+    let mut b = [0u8; 380];
+    let mut k = 0;
+    let mot = |b: &mut [u8; 380], k: &mut usize, t: &[u8], x: i64| {
+        for c in t { if *k < 360 { b[*k] = *c; *k += 1; } }
+        if *k < 340 { *k += ecrire_entier(&mut b[*k..], x); }
+    };
+    mot(&mut b, &mut k, b"trafic: diag image ", FRAME as i64);
+    mot(&mut b, &mut k, b" culling ", rd::<i32>(BASE + 0x1b07010) as i64);
+    mot(&mut b, &mut k, b" pos(dm) ", (pos[0] * 10.0) as i64);
+    mot(&mut b, &mut k, b" ", (pos[1] * 10.0) as i64);
+    mot(&mut b, &mut k, b" noeuds ", v.nn as i64);
+    b[k] = 0;
+    log(&[&b[..k]], None);
+    for j in 0..v.nn {
+        let nd = v.noeuds[j];
+        let w = matrice(GN_WORLD, nd);
+        let fl: u16 = rd(rd::<usize>(BASE + 0x1c07530) + rd::<i32>(nd + 0x50) as usize * 0x18 + 4);
+        k = 0;
+        mot(&mut b, &mut k, b"trafic:   noeud ", j as i64);
+        mot(&mut b, &mut k, b" vtable ", (rd::<usize>(nd) as i64) - BASE as i64);
+        mot(&mut b, &mut k, b" drapeaux ", fl as i64);
+        mot(&mut b, &mut k, b" monde(dm) ", (w[3] * 10.0) as i64);
+        mot(&mut b, &mut k, b" ", (w[7] * 10.0) as i64);
+        if v.volumes >> j & 1 != 0 {
+            let pool: usize = rd(nd + 0x58);
+            let i: i32 = rd(nd + 0x64);
+            let s = (rd::<usize>(pool + 0x28) + i as usize * 0x10) as *const f32;
+            let bo = (rd::<usize>(pool + 0x08) + i as usize * 0x3c) as *const f32;
+            mot(&mut b, &mut k, b" | volume ", i as i64);
+            mot(&mut b, &mut k, b" sur ", rd::<i32>(pool + 0x54) as i64);
+            mot(&mut b, &mut k, b" statiques des ", rd::<i32>(pool + 0x70) as i64);
+            mot(&mut b, &mut k, b" sphere(dm) ", (*s * 10.0) as i64);
+            mot(&mut b, &mut k, b" ", (*s.add(1) * 10.0) as i64);
+            mot(&mut b, &mut k, b" r ", (*s.add(3) * 10.0) as i64);
+            mot(&mut b, &mut k, b" boite(dm) ", (*bo.add(9) * 10.0) as i64);
+            mot(&mut b, &mut k, b" ", (*bo.add(10) * 10.0) as i64);
+        }
+        b[k] = 0;
+        log(&[&b[..k]], None);
+    }
+}
+
+/// Composant `RigidBody` (exactement cette classe) de l'acteur `a`, ou 0. Composants : tableau en
+/// +0x68, nombre en +0x64 (`Actor::GetComponentIntern`).
+unsafe fn corps_rigide(a: usize) -> usize {
+    let nc: i32 = rd(a + 0x64);
+    let tab: usize = rd(a + 0x68);
+    if tab == 0 || nc <= 0 || nc > 64 { return 0; }
+    for i in 0..nc as usize {
+        let c: usize = rd(tab + i * 8);
+        if c != 0 && rd::<usize>(c) == BASE + RVA_RIGIDBODY_VTABLE && rd::<usize>(c + 0xc8) == BASE + RVA_RIGIDBODY_ENUM {
+            return c;
+        }
+    }
+    0
+}
+
+/// Bascule le trafic quand `TOUCHE` vient d'être enfoncée et que la fenêtre active est celle du jeu.
+unsafe fn lire_touche() {
+    if TOUCHE <= 0 || TOUCHE > 0xff { return; }
+    let bas = GetAsyncKeyState(TOUCHE) as u16 & 0x8000 != 0;
+    let appui = bas && !TOUCHE_BAS;
+    TOUCHE_BAS = bas;
+    if !appui { return; }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
+    if pid != GetCurrentProcessId() { return; }
+    ACTIF = !ACTIF;
+    log(&[b"trafic: ", if ACTIF { &b"en marche"[..] } else { &b"arrete"[..] }], None);
 }
 
 unsafe fn tick(dt: f32) {
+    lire_touche();
     if !ACTIF { return; }
     // horloge plafonnée (chargements, pauses)
     if dt > 0.0 { CLOCK += if dt > 0.25 { 0.25 } else { dt }; }
@@ -302,6 +602,7 @@ unsafe fn tick(dt: f32) {
 
     let set_pos: extern "C" fn(usize, *const [f32; 3]) = core::mem::transmute(SET_POS);
     let set_rot: extern "C" fn(usize, *const [f32; 3]) = core::mem::transmute(SET_ROT);
+    let lm: extern "C" fn(usize) -> *const f32 = core::mem::transmute(GET_LM);
     for k in 0..NV {
         let v = VEHS[k];
         let d = v.v * (CLOCK - v.t0);
@@ -313,30 +614,61 @@ unsafe fn tick(dt: f32) {
         let [x, y, z, c, p, e] = at(s);
         let cr = c / DEG;
         let (sn, cs) = (sinf(cr), cosf(cr));
-        let pos = [x + v.r * sn, y - v.r * cs, z + v.r * e];
+        let mut pos = [x + v.r * sn, y - v.r * cs, z + v.r * e];
         let (pi, ro) = (atanf(p) * DEG, atanf(e) * DEG);
-        let rot = if v.sens > 0.0 { [-pi, ro, c + 90.0] } else { [pi, -ro, c - 90.0] };
+        let mut rot = if v.sens > 0.0 { [-pi, ro, c + 90.0] } else { [pi, -ro, c - 90.0] };
+        if v.avant != 0.0 || v.haut != 0.0 {
+            // avant du véhicule : -y du modèle tourné de rot[2] -> (sin, -cos)
+            let a = rot[2] / DEG;
+            pos[0] += v.avant * sinf(a);
+            pos[1] -= v.avant * cosf(a);
+            pos[2] += v.haut;
+        }
+        if v.tangage == v.tangage { rot = [v.tangage, 0.0, rot[2]]; } // pas NAN : lumière
+        // méthode de la DLL d'autoroute (vue fluide en jeu) : position absolue (parent sans
+        // transformation : monde = local), puis matrice monde du noeud écrite directement, car le
+        // moteur ne recalcule que rarement celle des noeuds « statiques » de la scène du circuit
         set_pos(v.actor, &pos);
         set_rot(v.actor, &rot);
-        // la matrice monde des noeuds « statiques » n'est recalculée que rarement : on l'écrit
-        // nous-mêmes (parent supposé sans transformation : monde = local)
-        if GET_LM != 0 && FORCE_WM != 0 {
-            let lm: extern "C" fn(usize) -> *const f32 = core::mem::transmute(GET_LM);
-            let m = lm(v.actor);
-            let node: usize = rd(v.actor + 0x70);
-            if !m.is_null() && node != 0 {
-                let mut buf = Mat([0.0; 12]);
-                for i in 0..12 { buf.0[i] = *m.add(i); }
-                let fw: extern "C" fn(usize, *const Mat) = core::mem::transmute(FORCE_WM);
-                fw(node, &buf);
+        let m = lm(v.actor);
+        if m.is_null() { continue; }
+        let mut buf = Mat([0.0; 12]);
+        for i in 0..12 { buf.0[i] = *m.add(i); }
+        placer_noeuds(&v, &buf);
+        if k == 0 && matches!(FRAME, 120 | 1200 | 3600 | 7200 | 14400) { diagnostic(&v, &pos); }
+        // boîte de collision : corps physique replacé sur la même matrice (setGlobalPose)
+        if v.corps != 0 && DEPLACER_CORPS != 0 {
+            let deplacer: extern "C" fn(usize, *const Mat) = core::mem::transmute(DEPLACER_CORPS);
+            let groupe: usize = rd(v.corps + 0x48);
+            if groupe == 0 { continue; }
+            let nb: i32 = rd(groupe + 4);
+            let tab: usize = rd(groupe + 8);
+            if tab == 0 || nb <= 0 || nb > 8 { continue; }
+            for i in 0..nb as usize {
+                let pa: usize = rd(tab + i * 8);
+                if pa == 0 || (rd::<u32>(pa + 0x34) >> 1) & 1 == 0 { continue; } // cinématique seulement
+                deplacer(pa, &buf);
             }
         }
     }
 }
 
 // ---------------------------------------------------------------- liaison avec le modloader
-unsafe extern "C" fn sur_image(donnee: *mut c_void, _u: *mut c_void) {
-    let dt = if donnee.is_null() { 0.0 } else { *(donnee as *const f32) };
+static mut QPC_PREC: i64 = 0;
+static mut QPC_FREQ: i64 = 0;
+
+/// Durée mesurée à l'horloge de Windows : `image` arrive à chaque `GameStateManager::Update`,
+/// plusieurs fois par image (≈500 Hz vu en jeu par `autoroute`), et la durée transmise
+/// (`GetUnmodifiedTime`) faisait rouler le trafic environ 2,3 fois trop vite. Travail limité
+/// à 60 Hz, comme `autoroute`.
+unsafe extern "C" fn sur_image(_donnee: *mut c_void, _u: *mut c_void) {
+    let mut t = 0i64;
+    QueryPerformanceCounter(&mut t);
+    if QPC_FREQ == 0 { QueryPerformanceFrequency(&mut QPC_FREQ); }
+    if QPC_FREQ <= 0 { return; }
+    if QPC_PREC != 0 && t - QPC_PREC < QPC_FREQ / 60 { return; }
+    let dt = if QPC_PREC == 0 { 0.0 } else { (t - QPC_PREC) as f32 / QPC_FREQ as f32 };
+    QPC_PREC = t;
     tick(dt);
 }
 
@@ -372,6 +704,18 @@ pub unsafe extern "C" fn ttml_demarrer(api: *const TtmlApi) -> i32 {
     SET_ROT = sr;
     GET_LM = exporte(b"?GetLocalMatrix@Actor@GameServices@PlayAll@@QEBAAEBVMatrix34@Math@3@XZ\0");
     FORCE_WM = exporte(b"?ForceWorldMatrix@GraphNode@Graphics@PlayAll@@QEAAXAEBVMatrix34@Math@3@@Z\0");
+    GN_WORLD = exporte(b"?GetWorldMatrix@GraphNode@Graphics@PlayAll@@QEBAAEBVMatrix34@Math@3@XZ\0");
+    GN_LOCAL = exporte(b"?GetLocalMatrix@GraphNode@Graphics@PlayAll@@QEBAAEBVMatrix34@Math@3@XZ\0");
+    if GET_LM == 0 || FORCE_WM == 0 || GN_WORLD == 0 || GN_LOCAL == 0 {
+        log(&[b"trafic: Actor::GetLocalMatrix, GraphNode::ForceWorldMatrix, GetWorldMatrix ou GetLocalMatrix introuvable"], None);
+        return 2;
+    }
+    let mv = exporte(b"?MoveWorldMatrixDirectly@Actor@Physics@PlayAll@@UEAAXAEBVMatrix34@Math@3@@Z\0");
+    if mv != 0 && mv - BASE == RVA_MOVEWORLDMATRIX {
+        DEPLACER_CORPS = mv;
+    } else {
+        log(&[b"trafic: Physics::Actor::MoveWorldMatrixDirectly introuvable, pas de collision avec le trafic"], None);
+    }
     if !charger_axe() {
         return 3;
     }
@@ -379,6 +723,7 @@ pub unsafe extern "C" fn ttml_demarrer(api: *const TtmlApi) -> i32 {
     V_CENTRALE = option_entier(b"vitesse_centrale\0", 110) as f32 / 3.6;
     V_RAPIDE = option_entier(b"vitesse_rapide\0", 130) as f32 / 3.6;
     ACTIF = option_entier(b"trafic_au_depart\0", 1) != 0;
+    TOUCHE = option_entier(b"touche_trafic\0", 0x76) as i32;
 
     if ((*api).sur)(b"image\0".as_ptr(), sur_image, core::ptr::null_mut()) != 0
         || ((*api).exposer)(b"basculer\0".as_ptr(), basculer) != 0

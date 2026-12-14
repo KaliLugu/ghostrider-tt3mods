@@ -2,11 +2,14 @@
 
 Une autoroute **2 × 3 voies en viaduc** de 12 km, de nuit, au-dessus du sud de l'île, sur la
 course **Clypse – section 1** : 368 lampadaires, glissières et terre-plein en béton, trafic
-dans les deux sens, phare sur les GSX-R. Livrée noire : mod `black_gsxr`, requis.
+dans les deux sens, phare sur les GSX-R, pilotes des GSX-R en cuir noir (casque et visière
+noirs), compteur des GSX-R façon **GSX-R1000 K8** (cadran à aiguille, écran LCD,
+témoin de point mort), livrée noire des GSX-R. La livrée de `black_gsxr` est incluse : inutile
+d'installer ce mod à part.
 
 Mod de référence du **format 2** ([docs/format-mod.md](../../../../docs/format-mod.md),
 [docs/modloader.md](../../../../docs/modloader.md)) : ce dossier est exactement le contenu de
-l'archive `ghostrider-1.zip`.
+l'archive `ghostrider-15.zip`.
 
 ## Contenu
 
@@ -16,16 +19,20 @@ ghostrider/
 ├── LISEZMOI.md
 ├── icone.png              256 × 256
 ├── banniere.png           1280 × 320
-├── setup.lua              installer : phare ; demarrer : touche du trafic
+├── setup.lua              installer : livrée, phare, pilotes noirs (pas de demarrer)
 ├── lua/ppf.lua            ajout d'un acteur enfant dans un prefab .PPF
+├── lua/ptx.lua            remplissage d'une texture PTX DXT1 zone par zone (livrée, pilotes noirs)
 ├── donnees/
 │   ├── phare.xml          acteur « Phare » ({uid}, {intensite}, {portee} remplacés)
 │   └── axe.bin            axe de l'autoroute, lu par trafic.dll
+├── fichiers/COMMON/          compteur K8 : mise en page (UIBK), échelle du compte-tours (COCKPITAPL.CFG)
 ├── fichiers/WIN32/
-│   ├── LEVELS/IOM_SNAEFELL/…/*.PLM (2)       nuit, tracé, décor et véhicules placés
+│   ├── LEVELS/IOM_SNAEFELL/…/*.PLM (2)       nuit, tracé, décor, véhicules, leurs boîtes de collision et lumières
 │   ├── PACLOG/LEVELS/IOM_SNAEFELL/…/*.PACLOG  ressources ajoutées
-│   └── GRAPH/…                                viaduc, lampadaires, véhicules (P3D, PSI, PMA, PTX)
-└── natif/trafic.dll       fait rouler les véhicules (ABI ttml)
+│   ├── GRAPH/…                                viaduc, lampadaires, véhicules (P3D, PSI, PMA, PTX)
+│   ├── GRAPH/VEHICLES/…                       compteur K8 : écran des GSX-R (SZK002/004/005.P3D), son matériau
+│   └── GUI/TEXTURES/…                         compteur K8 : atlas Suzuki, masques de l'aiguille
+└── natif/trafic.dll       fait rouler les véhicules, leurs lumières et boîtes de collision, touche F7 (ABI ttml)
 ```
 
 ## Ce que montre chaque partie
@@ -33,30 +40,120 @@ ghostrider/
 | Partie | Usage du format |
 |---|---|
 | `fichiers/` | décor et circuit : fichiers propres au mod, remplacés en entier |
+| `fichiers/` (compteur) | compteur K8 repris tel quel du mod `compteur_gsxr_k8` (version 9) : toujours installé, pas d'option (`fichiers/` est posé avant `setup.lua`) |
 | `installer` + `lua/` + `donnees/phare.xml` | les `.PPF` des GSX-R ne sont pas remplacés : `ttm.fichiers.modifier` y insère l'acteur « Phare ». Un autre mod peut modifier les mêmes fichiers. Avec les valeurs par défaut, le résultat est identique, à l'octet près, aux `.PPF` du mod `autoroute` |
-| `[options]` | phare (oui/non, intensité, portée), vitesse de chaque voie, trafic au départ, touche |
-| `natif/trafic.dll` | ABI `ttml` : événement `image`, options lues par `api->option`, axe lu dans `donnees/`, fonctions `basculer` et `actif` exposées à Lua |
-| `demarrer` | la touche `touche_trafic` (F7) appelle `ttm.natif["trafic"].basculer()` |
+| `[options]` | livrée (oui/non, couleur), phare (oui/non, intensité, portée), pilotes noirs (oui/non, couleur du cuir, du casque), vitesse de chaque voie, trafic au départ, touche |
+| `natif/trafic.dll` | ABI `ttml` : événement `image`, options lues par `api->option`, axe lu dans `donnees/`, touche `touche_trafic` (F7) et durée des images (horloge de Windows) gérées par la DLL ; `basculer` et `actif` exposées à Lua |
+| `installer` + `lua/ptx.lua` (pilotes) | les textures `RIDER006`, `014`, `018`, `054`, `057` `_D` sont recalculées depuis `ttm.fichiers.origine` et remplacées par `ttm.fichiers.ecrire` (repris du mod `black_rider`) : rien à livrer, 28 Mo évités |
+| `installer` + `lua/ptx.lua` (livrée) | `FAIRBODY_D.PTX` des cinq GSX-R recalculée depuis `ttm.fichiers.origine` et remplacée par `ttm.fichiers.ecrire` (repris du mod `black_gsxr`) |
+| pas de `demarrer` | tout ce qui tourne en jeu est dans la DLL : le mod ne dépend que de la partie native du modloader |
 | `[jeu] builds` | la DLL lit la table des acteurs à une adresse fixe : seul ce build de `TT3.exe` est accepté |
 | `[dll] modifiees = []` | aucun octet d'un module existant n'est modifié : la DLL ne fait qu'appeler des fonctions exportées du jeu |
-| `dependances`, `incompatibles` | `black_gsxr` va avec le phare ; `autoroute` et `ligne_droite` posent les mêmes fichiers |
+| `dependances`, `incompatibles` | aucune dépendance ; `autoroute` et `ligne_droite` posent les mêmes fichiers ; `black_rider` écrit les mêmes textures de pilote ; `compteur_gsxr_k8` est déjà inclus ; `black_gsxr`, `gsxr_noir` et `texture_gsxr_rouge` écrivent les mêmes textures de carénage |
 
 Pas de `fichiers/RACINE/` ni de `ttm.reglages` : le mod n'a rien à poser à côté de `TT3.exe`
 et ne touche pas aux réglages du moteur.
 
+## Avant d'installer
+
+Retirer les mods `compteur_gsxr_k8` et `black_gsxr` s'ils sont installés : ghostrider contient les
+mêmes fichiers et la même livrée (déclarés incompatibles).
+
 ## Y accéder
 
 Lancer **Clypse – section 1**, seul (contre-la-montre), n'importe quelle condition (toutes
-réglées en nuit). Départ sur une ligne droite de 2,6 km, face à l'est. **F7** arrête ou
+réglées en nuit). Départ sur l'aire de repos (s = 4 010 m, à 18 m à gauche de l'axe) : on
+prend la bretelle d'insertion et on rejoint la voie lente entre s = 4 150 et 4 374 m, au milieu
+du trafic. La ligne de départ est sur l'aire, juste devant la moto : course de 7,3 km jusqu'à l'arrivée. **F7** arrête ou
 relance le trafic.
 
 ## État
 
 - Autoroute, lumières, phare, course jusqu'à l'arrivée : **testés en jeu** (mod `autoroute`).
-- Trafic : **jamais vu en jeu**. Cette DLL est le portage sur l'ABI `ttml` de celle
-  d'`autoroute`, elle-même pas encore confirmée. Dans le journal du modloader, attendu :
-  « trafic: pret ; points de l'axe = … », puis « acteurs du trafic trouves = 222 ».
+- Trafic : **vu en jeu en v3**, mais il avançait par sauts : la scène du circuit est « statique »
+  et le moteur ne recalcule sa position affichée qu'au décalage de l'origine du monde. En v4, la
+  DLL recalcule elle-même les matrices des véhicules à chaque image (**pas encore vu en jeu**).
+  Dans le journal du modloader, attendu : « trafic: pret ; points de l'axe = … », puis
+  « acteurs du trafic trouves = 222 », et pas de ligne « trafic: parent tourne… ».
+- v5 : le trafic roulait environ 2,3 fois trop vite (≈300 km/h au lieu de 130) avec la durée
+  d'image du modloader ; la DLL mesure désormais le temps elle-même. F7 est lu par la DLL
+  (journal : « trafic: arrete » / « trafic: en marche »).
+- v6 : en v5, après un moment, les véhicules disparaissaient quand on s'en approchait et leurs
+  feux ne les suivaient plus. Les acteurs `Trafic_*` sont « Static » dans le PLM : le moteur
+  garde leur visibilité à la place d'origine. La DLL les passe en mobiles
+  (`Actor::SetStaticProperty`), et la position ne dépend plus que de l'horloge globale (un
+  acteur recréé reste aligné sur ses feux). Journal attendu : « trafic: acteurs passes de
+  statiques a mobiles = 222 ». Pas encore vu en jeu.
+- v7 (**pas encore vu en jeu**), ajouts au trafic d'`autoroute` (`../sources/trafic_plus.pl`) :
+  - **collision** : une boîte par véhicule (`Trafic_…_C<avant>_<haut>`, RigidBody `Kinematic`,
+    groupe 0 comme les glissières), dont la DLL replace le corps physique à chaque image
+    (`Physics::Actor::MoveWorldMatrixDirectly`, c'est-à-dire `setGlobalPose` : la boîte est
+    téléportée, la moto la heurte comme un mur mais n'est pas « percutée » avec élan) ;
+  - **phares qui éclairent** : un projecteur par véhicule (`_P…`, blanc chaud, 60 m, cône de
+    60°, 8° sous l'horizontale), qui suit le véhicule. En v22b-c du mod `autoroute`, des
+    projecteurs fixes n'avaient pas donné de route visiblement éclairée ;
+  - lumière rouge (`_Q…`, 12 m) qui éclaire la route derrière le véhicule.
+
+  Journal attendu : « acteurs du trafic trouves = 444 » (222 + 74 boîtes + 148 lumières),
+  « acteurs passes de statiques a mobiles = … », « boites de collision trouvees = 74 ». 529
+  lumières dans la course au lieu de 381 : à surveiller (images par seconde).
+- v8 (**pas encore vu en jeu**) : en v7, les feux arrière (verres ajoutés par `autoroute`, agrandis)
+  restaient mal intégrés et peu visibles. Ils sont masqués ; ce sont les feux dessinés sur la
+  carrosserie qui brillent (`../sources/feux_texture.pl`) : copies des matériaux des voitures
+  (`GHR05A`, commun aux quatre voitures) et du camion (`GHRTRK1A`) avec un éclat
+  (`EmissiveRangeMax1`, option `feux_eclat`, 150 par défaut), carte `_M` dont le bleu (canal
+  d'éclat désigné par `MasksRatios`, hypothèse) ne reste qu'aux pixels rouges des feux arrière,
+  rouge des feux avivé. Si rien ne brille : l'hypothèse sur le canal est fausse ; si tout le feu
+  est une tache blanche : baisser `feux_eclat`.
+- v9 (**pas encore vu en jeu**) : départ sur la bretelle d'insertion de l'aire
+  (`../sources/bretelle.pl`). L'aire n'était qu'un décor : sol ajouté (183 boîtes de collision
+  `Bretelle_Sol_*`), glissière gauche ouverte de s = 4 150 à 4 374 m (boîtes `Rail_G` enfoncées de
+  50 m ; glissière et muret visibles enfoncés de 3 m dans `AUTOROUTE_T05.P3D`), positions de départ
+  `StartPos_*` déplacées (la grille porte les tronçons de route et ne bouge pas). Départ arrêté :
+  le jeu n'a pas de départ lancé. Vu en jeu : téléport et écran noir au feu vert (départ à 12 m du
+  tracé de course, remise en piste coupée, voir `docs/edition-carte.md` de tt3-decomp).
+- v10 (**pas encore vu en jeu**) : remise en piste remise ; le tracé de course (`Main_Clypse_*`,
+  `AI_Clypse_*` et leurs `SplineCP`, dans `IOM_SNAEFELL.PLM`) est dévié de 12 m vers la gauche
+  entre s = 3 800 et 4 374 m : il passe sous la position de départ puis suit la bretelle.
+  Vu en jeu : aucun changement (téléport, écran noir, « wrong way ») : le jeu suit la progression
+  depuis la ligne de départ, restée 2,1 km derrière.
+- v11 (**pas encore vu en jeu**) : la course elle-même commence à la bretelle. Ligne de départ
+  (`StartingGrid_Queue`, portique `StartLane Decorations`, caméras `GridAnimation_*`, repère
+  `DistanceMarker`) déplacée de s = 1 913 à 4 018 m, 8 m devant la première position de départ ;
+  tracé de course recalé le long de l'axe (comprimé de la ligne à l'arrivée, qui ne bouge pas :
+  course de 7,3 km au lieu de 9,4) et dévié de 12 m à gauche par l'aire et la bretelle.
+  Vu en jeu : fonctionne (départ sur l'aire, course jusqu'à l'arrivée).
+- v12 (**pas encore vu en jeu**) : la bretelle ressemble à une entrée d'autoroute (marquage ajouté
+  dans `AUTOROUTE_T05.P3D`) : voie de sortie de l'aire bordée de lignes continues, musoir hachuré,
+  voie d'accélération de s = 4 210 à 4 300 m le long de la voie lente, séparée par une ligne
+  d'insertion discontinue (3 m de trait, 3,5 m d'espace) qui remplace la ligne de bord, biseau jusqu'à
+  4 374 m, triangle hachuré entre la bretelle et le bord de l'aire. Les trois lampadaires qui tombaient
+  dans la voie d'accélération (et leur lumière) sont reculés de 4 m. Le tracé de course suit le milieu
+  de la bretelle puis rejoint sa ligne 100 m après le biseau.
+  Vu en jeu : marquage correct, mais les deux tabliers (autoroute, aire) semblaient séparés.
+- v13 (**pas encore vu en jeu**) : jointure comblée (bande de bitume de 3 m, 1 cm sous la chaussée : les
+  bords des deux tabliers s'effacent en transparence et plongeaient de 40 cm) ; glissières sur le bord
+  extérieur de l'aire et du biseau (le tablier de l'aire n'avait pas de garde-corps) et entre le
+  parking et la voie de sortie, avec leurs boîtes de collision (`Bretelle_Rail_*`) ; balise « keep
+  left » au nez du musoir, panneau de direction et panneau des voies le long de la voie de sortie,
+  trois lampadaires (et leur lumière) derrière la glissière de séparation. Modèles du jeu seulement.
+- v14 (**pas encore vu en jeu**) : `trafic.dll` place les véhicules comme la DLL `dinput8.dll` du mod
+  `autoroute`, dont le trafic roulait de façon fluide : position absolue (`SetPos`, `SetRotDeg`) et
+  matrice monde écrite directement (`GraphNode::ForceWorldMatrix`), au lieu du recalcul des matrices
+  du moteur (`GraphNodeChunkPool::Update`, décalage d'origine) et du passage en « mobile » des
+  versions 4 à 13. Collisions, lumières qui suivent, options et touche F7 gardées. Journal attendu :
+  « trafic: pret », « acteurs du trafic trouves = 444 », « boites de collision trouvees = 74 ».
+- v15 (**pas encore vu en jeu**) : v14 vue en jeu sans changement. Les véhicules disparaissaient quand on
+  s'en approchait loin de leur place d'origine : les acteurs `Trafic_*` sont « Static », le moteur ne
+  recalcule jamais leur volume de visibilité (sphère et boîte monde du `BoundedVolume`) et élimine le
+  véhicule du rendu selon sa place d'origine. La DLL écrit maintenant la matrice monde de tous les noeuds
+  du véhicule et déplace leurs volumes avec eux. Journal attendu, en plus : « volumes de visibilite
+  suivis = … » (au moins 222), puis des lignes « trafic: diag image … » (contrôle, 5 fois par course).
+- Compteur K8 : **testé en jeu** dans le mod `compteur_gsxr_k8` jusqu'à sa version 8 (mise en
+  page, aiguille, témoin N, forme de l'écran) ; la version 9 ne fait que rendre le matériau
+  d'écran d'origine. Détails et fabrication : `../../compteur_gsxr_k8/LISEZMOI.md`.
 - `setup.lua` n'a été exécuté par aucun hôte : l'insertion du phare a été vérifiée par un
-  script équivalent, pas en Lua.
+  script équivalent, pas en Lua. Pilotes noirs : même calcul que `black_rider`, vérifié par
+  sa copie Perl (`../../black_rider/sources/fabriquer.pl`) ; pas encore vu en jeu.
 
 Sources de la DLL et des images : `../sources/`.
