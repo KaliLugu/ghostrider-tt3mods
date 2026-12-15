@@ -1,7 +1,7 @@
 # Mod « GhostRider »
 
-Une autoroute **2 × 3 voies en viaduc** de 12 km, de nuit, au-dessus du sud de l'île, sur la
-course **Clypse – section 1** : 368 lampadaires, glissières et terre-plein en béton, trafic
+Une autoroute **2 × 3 voies** de 18,9 km, de nuit, au-dessus du sud et de l'est de l'île, sur la
+course **Clypse – section 1** (13,9 km) : viaduc, tunnel, villes, ponts, 528 lampadaires, glissières et terre-plein en béton, trafic
 dans les deux sens, phare sur les GSX-R, pilotes des GSX-R en cuir noir (casque et visière
 noirs), compteur des GSX-R façon **GSX-R1000 K8** (cadran à aiguille, écran LCD,
 témoin de point mort), livrée noire des GSX-R. La livrée de `black_gsxr` est incluse : inutile
@@ -9,7 +9,7 @@ d'installer ce mod à part.
 
 Mod de référence du **format 2** ([docs/format-mod.md](../../../../docs/format-mod.md),
 [docs/modloader.md](../../../../docs/modloader.md)) : ce dossier est exactement le contenu de
-l'archive `ghostrider-15.zip`.
+l'archive `ghostrider-1.1.0.zip`.
 
 ## Contenu
 
@@ -42,7 +42,7 @@ ghostrider/
 | `fichiers/` | décor et circuit : fichiers propres au mod, remplacés en entier |
 | `fichiers/` (compteur) | compteur K8 repris tel quel du mod `compteur_gsxr_k8` (version 9) : toujours installé, pas d'option (`fichiers/` est posé avant `setup.lua`) |
 | `installer` + `lua/` + `donnees/phare.xml` | les `.PPF` des GSX-R ne sont pas remplacés : `ttm.fichiers.modifier` y insère l'acteur « Phare ». Un autre mod peut modifier les mêmes fichiers. Avec les valeurs par défaut, le résultat est identique, à l'octet près, aux `.PPF` du mod `autoroute` |
-| `[options]` | livrée (oui/non, couleur), phare (oui/non, intensité, portée), pilotes noirs (oui/non, couleur du cuir, du casque), vitesse de chaque voie, trafic au départ, touche |
+| `[options]` | livrée (oui/non, couleur), phare (oui/non, intensité, portée), pilotes noirs (oui/non, couleur du cuir, du casque), vitesse de chaque voie, densité du trafic, trafic au départ, touche |
 | `natif/trafic.dll` | ABI `ttml` : événement `image`, options lues par `api->option`, axe lu dans `donnees/`, touche `touche_trafic` (F7) et durée des images (horloge de Windows) gérées par la DLL ; `basculer` et `actif` exposées à Lua |
 | `installer` + `lua/ptx.lua` (pilotes) | les textures `RIDER006`, `014`, `018`, `054`, `057` `_D` sont recalculées depuis `ttm.fichiers.origine` et remplacées par `ttm.fichiers.ecrire` (repris du mod `black_rider`) : rien à livrer, 28 Mo évités |
 | `installer` + `lua/ptx.lua` (livrée) | `FAIRBODY_D.PTX` des cinq GSX-R recalculée depuis `ttm.fichiers.origine` et remplacée par `ttm.fichiers.ecrire` (repris du mod `black_gsxr`) |
@@ -64,10 +64,33 @@ mêmes fichiers et la même livrée (déclarés incompatibles).
 Lancer **Clypse – section 1**, seul (contre-la-montre), n'importe quelle condition (toutes
 réglées en nuit). Départ sur l'aire de repos (s = 4 010 m, à 18 m à gauche de l'axe) : on
 prend la bretelle d'insertion et on rejoint la voie lente entre s = 4 150 et 4 374 m, au milieu
-du trafic. La ligne de départ est sur l'aire, juste devant la moto : course de 7,3 km jusqu'à l'arrivée. **F7** arrête ou
+du trafic. La ligne de départ est sur l'aire, juste devant la moto : course de 13,9 km jusqu'à l'arrivée. **F7** arrête ou
 relance le trafic.
 
+## Le parcours (version 1.1.0)
+
+| Abscisse | Décor |
+|---|---|
+| 4 010 m | départ sur l'aire de repos, bretelle |
+| 4 900 – 7 300 m | première ville (34 immeubles aux fenêtres éclairées), portiques |
+| 6 600 – 6 780 m | passage couvert, plafonniers orange |
+| 7 600 – 8 400 m | zone industrielle (déjà là en v17) |
+| 8 500 – 9 900 m | quelques tours, portiques |
+| 11 310 – 11 560 m | murs de soutènement en béton qui montent |
+| 11 560 – 13 130 m | **tunnel sous une montagne** : caisson éclairé en orange, voûte en roche au néon, grotte bleue qui s'élargit (12 250 – 12 480 m), façade à deux ouvertures rondes, fin de la voûte |
+| 13 130 – 13 380 m | murs de brique qui redescendent, éclairage orange ensuite |
+| 13 820 – 13 940 m | second passage couvert |
+| 14 150 – 17 800 m | grande ville (64 immeubles), 3 ponts au-dessus, portiques |
+| 17 644 – 17 884 m | 5 arches blanches avant l'arrivée |
+| 17 900 m | arrivée (11 331 m jusqu'à la v17) |
+
+Repris d'un modèle 3D de référence, en miroir : on roule à gauche. La seconde ouverture ronde donne sur une
+bretelle décorative, fermée par la glissière. Les textes des panneaux sont des barres neutres.
+
 ## État
+
+Version publiée : **1.1.0**. Les numéros v4 à v19 ci-dessous sont ceux des constructions locales ; la 1.1.0
+correspond à la v19.
 
 - Autoroute, lumières, phare, course jusqu'à l'arrivée : **testés en jeu** (mod `autoroute`).
 - Trafic : **vu en jeu en v3**, mais il avançait par sauts : la scène du circuit est « statique »
@@ -149,6 +172,33 @@ relance le trafic.
   véhicule du rendu selon sa place d'origine. La DLL écrit maintenant la matrice monde de tous les noeuds
   du véhicule et déplace leurs volumes avec eux. Journal attendu, en plus : « volumes de visibilite
   suivis = … » (au moins 222), puis des lignes « trafic: diag image … » (contrôle, 5 fois par course).
+- v16 (**pas encore vu en jeu**) : en v15 le trafic ne bougeait plus. Les v14 et v15 plaçaient les véhicules en
+  coordonnées absolues, sans tenir compte du décalage de l'origine du monde. Retour à la méthode de la v13
+  (décalage de l'origine, recalcul des matrices par `GraphNodeChunkPool::Update`, acteurs passés en mobiles),
+  avec en plus le déplacement des volumes de visibilité de la v15. Journal attendu : « acteurs du trafic
+  trouves = 444 », « boites de collision trouvees = 74 », « volumes de visibilite suivis = … », lignes « diag ».
+- v17 : **v16 vue en jeu, le trafic roule**. Les v14 à v16 n'avaient jamais tourné : Trophy Loader avait retiré
+  `ttml/mods.txt` et `ttml/mods/ghostrider/`, et remis en `dinput8.dll` l'ancien proxy de multivue (203 776 octets)
+  au lieu de ttml (56 320 octets). Vérifier la date de `ttml/ttml.log` (recréé à chaque lancement).
+  Voitures toutes vertes depuis la v8 : vient des copies `GHR05A` / `GHRTRK1A` (vérifié en jeu : l'éclat à 0 ne
+  change rien, les PSI repointés vers `CAR05A` / `TRUCK01A` corrigent). Copies, option `feux_eclat` et
+  `feux_texture.pl` retirés ; les feux arrière dessinés ne brillent plus (lumière rouge `_Q` gardée).
+  Option `densite` (0 à 200 %, 100 par défaut) : parc doublé par `../sources/densite.pl` (68 copies `Trafic_C` / `Trafic_D`
+  à mi-chemin du véhicule suivant de la même voie, avec feux, boîte et lumières ; 142 véhicules, 852 acteurs).
+  Tirage stable par véhicule (sens, départ, voie) : jusqu'à 100 %, part des 74 véhicules d'origine ; au-delà,
+  part des copies en plus. Véhicules écartés : 5 km sous la route avec feux et boîte. 136 lumières de plus dans
+  la course (cachées sous la route sauf au-delà de 100 %) : surveiller les images par seconde.
+  Journal : « densite (%) = … », « acteurs du trafic trouves = 852 ».
+- v18 (**pas encore vu en jeu**) : route prolongée de 12,3 à 18,9 km et décor inspiré d'un modèle 3D de référence
+  (`../sources/route/`). Les 11 premiers km de l'axe ne changent pas ; ensuite la route part au nord au lieu
+  de finir sur la côte est. 7 tronçons de plus (copies de l'ambulance, comme les véhicules), arrivée à 17 900 m
+  (points du tracé de course espacés de 99 m au plus, contre 62 m), 115 véhicules (224 à 200 %), 681 lumières fixes au lieu de 384.
+  Formes neuves écrites par `formes.pl`, matériau rocheux et 8 matériaux lumineux nouveaux.
+  À regarder : tronçons après 12 300 m affichés ? images par seconde (tunnel, ville) ? éclat des néons, des arches
+  et des fenêtres (réglé en tête de `formes.pl`) ? Journal attendu : « points de l'axe = 18906 »,
+  « acteurs du trafic trouves = 1344 », « boites de collision trouvees = 224 ».
+- v19 (**pas encore vue en jeu**) : v18 vue en jeu, la map marche. Les 5 arches bleues en plein air (9 962 à 10 202 m),
+  absentes du modèle de référence, sont retirées avec leurs 10 lumières (671 lumières fixes) ; la grotte bleue du tunnel ne change pas.
 - Compteur K8 : **testé en jeu** dans le mod `compteur_gsxr_k8` jusqu'à sa version 8 (mise en
   page, aiguille, témoin N, forme de l'écran) ; la version 9 ne fait que rendre le matériau
   d'écran d'origine. Détails et fabrication : `../../compteur_gsxr_k8/LISEZMOI.md`.

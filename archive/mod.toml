@@ -1,9 +1,9 @@
 format = 2
 id = "ghostrider"
 nom = "GhostRider"
-version = "15"
+version = "1.1.0"
 auteurs = []
-description = "Autoroute 2x3 voies de nuit en viaduc de 12 km sur Clypse section 1, éclairée, avec trafic dans les deux sens (collision, phares qui éclairent, feux arrière), GSX-R noires avec phare, pilotes en cuir noir, compteur façon GSX-R1000 K8 sur les GSX-R."
+description = "Autoroute 2x3 voies de nuit de 19 km sur Clypse section 1 (course de 13,9 km) : viaduc, tunnel sous la montagne avec grotte bleue, villes éclairées, ponts, passages couverts et arches lumineuses, avec trafic dans les deux sens (collision, phares qui éclairent, feux arrière, densité réglable), GSX-R noires avec phare, pilotes en cuir noir, compteur façon GSX-R1000 K8 sur les GSX-R."
 icone = "icone.png"
 banniere = "banniere.png"
 teste_en_jeu = false
@@ -64,12 +64,12 @@ type = "texte"
 defaut = "101010"
 description = "Couleur du casque et de la visière, RRGGBB"
 
-[options.feux_eclat]
-type = "reel"
-defaut = 150.0
-min = 0.0
-max = 2000.0
-description = "Éclat des feux arrière des voitures du trafic (0 : éteints)"
+[options.densite]
+type = "entier"
+defaut = 100
+min = 0
+max = 200
+description = "Densité du trafic en % (100 : trafic d'origine, 115 véhicules ; 200 : 224 véhicules ; 0 : aucun)"
 
 [options.vitesse_lente]
 type = "entier"
