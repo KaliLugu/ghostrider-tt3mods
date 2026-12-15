@@ -9,9 +9,8 @@
 //! La touche `touche_trafic` est lue par la DLL elle-même à chaque image (fenêtre du jeu active) :
 //! le mod n'a pas besoin de la partie Lua en jeu (`demarrer`) du modloader.
 //! À chaque image, les acteurs `Trafic_<A|B>_<s>_<voie*10>[_<suffixe>]` de la table globale des
-//! acteurs du moteur sont replacés sur l'axe avec `Actor::SetPos` / `Actor::SetRotDeg`, puis la
-//! matrice monde de leurs noeuds et leurs volumes de visibilité sont écrits par la DLL : la scène du
-//! circuit est « statique », le moteur ne les recalcule pas.
+//! acteurs du moteur sont replacés sur l'axe avec `Actor::SetPos` / `Actor::SetRotDeg`, puis leurs
+//! matrices monde recalculées (`GraphNodeChunkPool::Update`) : la scène du circuit est « statique ».
 //! Suffixes : `F`, `R` (feux visibles, au même endroit que le véhicule) ; `C<avant>_<haut>` (boîte
 //! de collision cinématique), `P<avant>_<haut>` (projecteur avant), `Q<arriere>_<haut>` (lumière
 //! rouge arrière) : décalages en cm dans le repère du véhicule. Le corps physique des boîtes est
@@ -175,7 +174,7 @@ fn at(s: f32) -> [f32; 6] {
 // ---------------------------------------------------------------- trafic
 const PI: f32 = 3.14159265;
 const DEG: f32 = 180.0 / PI;
-const MAX: usize = 512;
+const MAX: usize = 2048; // 224 véhicules x 6 acteurs à densité 200 % (v18)
 
 #[derive(Clone, Copy)]
 struct Veh {
@@ -192,9 +191,13 @@ struct Veh {
     noeuds: [usize; NOEUDS], // noeud de l'acteur puis ses descendants (parent avant enfants)
     nn: usize,
     volumes: u32, // bit j : noeuds[j] est un BoundedVolume (volume de visibilité)
+    cache: bool, // écarté par l'option densite : roule 5 km sous la route
 }
 const NOEUDS: usize = 8;
-const VIDE: Veh = Veh { actor: 0, t0: 0.0, sens: 1.0, s0: 0.0, r: 0.0, v: 0.0, avant: 0.0, haut: 0.0, tangage: f32::NAN, corps: 0, noeuds: [0; NOEUDS], nn: 0, volumes: 0 };
+const VIDE: Veh = Veh { actor: 0, t0: 0.0, sens: 1.0, s0: 0.0, r: 0.0, v: 0.0, avant: 0.0, haut: 0.0, tangage: f32::NAN, corps: 0, noeuds: [0; NOEUDS], nn: 0, volumes: 0, cache: false };
+static mut ANCIENNES: [[[f32; 12]; NOEUDS]; MAX] = [[[0.0; 12]; NOEUDS]; MAX];
+static mut GN_WORLD: usize = 0; // GraphNode::GetWorldMatrix
+static mut VOLUMES_SUIVIS: i32 = -1;
 
 static mut VEHS: [Veh; MAX] = [VIDE; MAX];
 static mut NV: usize = 0;
@@ -203,15 +206,13 @@ static mut TMP: [Veh; MAX] = [VIDE; MAX];
 static mut BASE: usize = 0;
 static mut SET_POS: usize = 0;
 static mut SET_ROT: usize = 0;
-static mut GET_LM: usize = 0; // Actor::GetLocalMatrix
-static mut FORCE_WM: usize = 0; // GraphNode::ForceWorldMatrix(const Matrix34&)
-#[repr(C, align(16))]
-struct Mat([f32; 12]);
-static mut GN_WORLD: usize = 0; // GraphNode::GetWorldMatrix
-static mut GN_LOCAL: usize = 0; // GraphNode::GetLocalMatrix
-static mut VOLUMES_SUIVIS: i32 = -1;
+static mut SET_STATIC: usize = 0; // Actor::SetStaticProperty(const bool&)
+static mut POOL: usize = 0; // GraphNodeChunkPool::s_oInstance
+static mut POOL_UPDATE: usize = 0; // GraphNodeChunkPool::Update(GraphNode*)
+static mut DECALAGE: usize = 0; // OriginShift::m_vShift (Vector3)
 static mut DEPLACER_CORPS: usize = 0; // Physics::Actor::MoveWorldMatrixDirectly(const Matrix34&)
 static mut CORPS_SIGNALES: i32 = -1;
+static mut PARENT_SIGNALE: bool = false;
 static mut CLOCK: f32 = 0.0;
 static mut FRAME: u32 = 0;
 static mut LAST_FOUND: i32 = -1;
@@ -223,6 +224,23 @@ static mut TOUCHE_BAS: bool = false;
 static mut V_RAPIDE: f32 = 130.0 / 3.6;
 static mut V_CENTRALE: f32 = 110.0 / 3.6;
 static mut V_LENTE: f32 = 90.0 / 3.6;
+// option densite (%, 0 à 200) : jusqu'à 100, part des véhicules d'origine (Trafic_A, Trafic_B) qui
+// roulent ; au-delà, s'y ajoutent les copies (Trafic_C, Trafic_D, sources/densite.pl), une sur deux à 150
+static mut DENSITE: u32 = 100;
+
+/// Le véhicule roule-t-il à la densité choisie ?
+unsafe fn garde(copie: bool, t: u32) -> bool {
+    if copie { t + 100 < DENSITE } else { t < DENSITE }
+}
+
+/// Tirage stable (0..99) d'un véhicule : même résultat pour lui, ses feux et sa boîte.
+fn tirage(sens: f32, s0: f32, voie: u32) -> u32 {
+    let mut h = (s0 as u32).wrapping_mul(2654435761) ^ voie.wrapping_mul(40503) ^ if sens > 0.0 { 0x9e37 } else { 0x7f4a_7c15 };
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h % 100
+}
 
 // RVA dans TT3.exe (build 675b5155-1e78000) : table globale des acteurs (nombre, pointeur).
 const RVA_NB_ACTEURS: usize = 0x1bb3854;
@@ -230,6 +248,11 @@ const RVA_ACTEURS: usize = 0x1bb3858;
 // RVA attendus des exports : contrôle supplémentaire de la version du jeu.
 const RVA_SETPOS: usize = 0x658080;
 const RVA_SETROTDEG: usize = 0x658250;
+const RVA_SETSTATIC: usize = 0x658690;
+// Mise à jour des matrices monde (voir tick) et origine flottante.
+const RVA_POOL_UPDATE: usize = 0xbba9c0;
+const RVA_POOL: usize = 0x1c07520;
+const RVA_DECALAGE: usize = 0x1bd27e8;
 // Collision : vtable de GameServices::RigidBody (posée par son constructeur, RVA 0x873d40) et
 // table de l'énumération RigidBodyType (champ +0xc8 du composant) ; ActorGroup en +0x48
 // (nombre en +4, tableau en +8) ; Physics::Actor : drapeaux en +0x34 (bit 1 : cinématique),
@@ -237,6 +260,13 @@ const RVA_SETROTDEG: usize = 0x658250;
 const RVA_RIGIDBODY_VTABLE: usize = 0x15273e0;
 const RVA_RIGIDBODY_ENUM: usize = 0x1bcbfc0;
 const RVA_MOVEWORLDMATRIX: usize = 0x78e260;
+// Champs de GraphNodeChunkPool : matrices monde (+0x08), données des noeuds (+0x10, 0x18 octets,
+// indice du parent en tête), « mettre à jour aussi les noeuds statiques » (+0x91).
+const POOL_MONDE: usize = 0x08;
+const POOL_DONNEES: usize = 0x10;
+const POOL_STATIQUES: usize = 0x91;
+const MAX_PAQUETS: usize = 256;
+static mut PAQUETS: [(i32, usize); MAX_PAQUETS] = [(0, 0); MAX_PAQUETS];
 
 unsafe fn rd<T: Copy>(a: usize) -> T {
     core::ptr::read_unaligned(a as *const T)
@@ -273,8 +303,8 @@ unsafe fn analyser(a: usize) -> Option<(f32, f32, u32, u8, f32, f32)> {
     let b = &buf[..n];
     if n < 16 || &b[..7] != b"Trafic_" { return None; }
     let sens = match b[7] {
-        b'A' => 1.0,
-        b'B' => -1.0,
+        b'A' | b'C' => 1.0, // C, D : copies (densite au-delà de 100 %)
+        b'B' | b'D' => -1.0,
         _ => return None,
     };
     if b[8] != b'_' { return None; }
@@ -300,6 +330,7 @@ unsafe fn rechercher() {
     let nb: i32 = rd(BASE + RVA_NB_ACTEURS);
     let tab: usize = rd(BASE + RVA_ACTEURS);
     let mut n = 0;
+    let mut rendus_mobiles = 0;
     let mut corps = 0;
     let mut volumes = 0i32;
     if tab != 0 && nb > 0 {
@@ -310,6 +341,15 @@ unsafe fn rechercher() {
             if *p != b'T' || *p.add(1) != b'r' || *p.add(5) != b'c' { continue; }
             if let Some((sens, s0, voie, genre, avant, haut)) = analyser(a) {
                 if n >= MAX { break; }
+                // Acteur « Static » (bit 6 de +0x88, Actor::GetStatic) : le moteur garde ses volumes
+                // de visibilité à la place d'origine, et le véhicule disparaît quand il s'en est
+                // éloigné. Actor::SetStaticProperty(false) le passe en mobile, enfants compris.
+                if SET_STATIC != 0 && (rd::<u8>(a + 0x88) >> 6) & 1 != 0 {
+                    let set_static: extern "C" fn(usize, *const bool) = core::mem::transmute(SET_STATIC);
+                    let non = false;
+                    set_static(a, &non);
+                    rendus_mobiles += 1;
+                }
                 // Position fonction de la seule horloge globale : un acteur recréé par le moteur
                 // reste aligné sur sa voiture et ses feux (_F, _R), qui sont des acteurs distincts.
                 let t0 = 0.0;
@@ -329,7 +369,7 @@ unsafe fn rechercher() {
                 };
                 let rb = if genre == b'C' { corps_rigide(a) } else { 0 };
                 if rb != 0 { corps += 1; }
-                let mut ve = Veh { actor: a, t0, sens, s0, r: -sens * (voie as f32 / 10.0), v, avant, haut, tangage, corps: rb, ..VIDE };
+                let mut ve = Veh { actor: a, t0, sens, s0, r: -sens * (voie as f32 / 10.0), v, avant, haut, tangage, corps: rb, cache: !garde(matches!(*p.add(7), b'C' | b'D'), tirage(sens, s0, voie)), ..VIDE };
                 // noeuds déjà repérés pour cet acteur (contrôles mémoire coûteux : une fois par acteur)
                 let racine: usize = rd(a + 0x70);
                 let mut connu = false;
@@ -355,6 +395,9 @@ unsafe fn rechercher() {
     if n as i32 != LAST_FOUND {
         LAST_FOUND = n as i32;
         log(&[b"trafic: acteurs du trafic trouves = "], Some(n as i64));
+    }
+    if rendus_mobiles > 0 {
+        log(&[b"trafic: acteurs passes de statiques a mobiles = "], Some(rendus_mobiles));
     }
     if corps != CORPS_SIGNALES {
         CORPS_SIGNALES = corps;
@@ -424,19 +467,6 @@ unsafe fn collecter_noeuds(v: &mut Veh) {
     }
 }
 
-/// Produit de matrices 3x4 (rotation 3x3 en lignes, translation en [3], [7], [11]).
-fn mul(a: &[f32; 12], b: &[f32; 12]) -> [f32; 12] {
-    let mut o = [0f32; 12];
-    for i in 0..3 {
-        for j in 0..4 {
-            let mut s = if j == 3 { a[i * 4 + 3] } else { 0.0 };
-            for k in 0..3 { s += a[i * 4 + k] * b[k * 4 + j]; }
-            o[i * 4 + j] = s;
-        }
-    }
-    o
-}
-
 /// Déplace la sphère et la boîte monde du volume `nd` de la transformation `ancienne` -> `nouvelle`.
 unsafe fn deplacer_volume(nd: usize, ancienne: &[f32; 12], nouvelle: &[f32; 12]) {
     let pool: usize = rd(nd + 0x58);
@@ -471,37 +501,6 @@ unsafe fn matrice(f: usize, nd: usize) -> [f32; 12] {
     let mut m = [0f32; 12];
     for k in 0..12 { m[k] = *p.add(k); }
     m
-}
-
-/// Écrit la matrice monde `m` sur le noeud de l'acteur, en déduit celle de ses descendants, et
-/// déplace leurs volumes de visibilité.
-unsafe fn placer_noeuds(v: &Veh, m: &Mat) {
-    let fw: extern "C" fn(usize, *const Mat) = core::mem::transmute(FORCE_WM);
-    let racine: usize = rd(v.actor + 0x70);
-    if racine == 0 { return; }
-    if v.nn == 0 || v.noeuds[0] != racine {
-        fw(racine, m);
-        return;
-    }
-    let mut monde = [[0f32; 12]; NOEUDS];
-    for j in 0..v.nn {
-        let nd = v.noeuds[j];
-        let nouvelle = if j == 0 {
-            m.0
-        } else {
-            let parent: usize = rd(nd + 0x20);
-            let mut k = 0;
-            while k < j && v.noeuds[k] != parent { k += 1; }
-            if k == j { continue; }
-            mul(&monde[k], &matrice(GN_LOCAL, nd))
-        };
-        monde[j] = nouvelle;
-        let ancienne = matrice(GN_WORLD, nd);
-        let mut buf = Mat([0.0; 12]);
-        buf.0 = nouvelle;
-        fw(nd, &buf);
-        if v.volumes >> j & 1 != 0 { deplacer_volume(nd, &ancienne, &nouvelle); }
-    }
 }
 
 /// Journal de contrôle (quelques images) : noeuds du premier véhicule, drapeaux, volumes.
@@ -602,19 +601,26 @@ unsafe fn tick(dt: f32) {
 
     let set_pos: extern "C" fn(usize, *const [f32; 3]) = core::mem::transmute(SET_POS);
     let set_rot: extern "C" fn(usize, *const [f32; 3]) = core::mem::transmute(SET_ROT);
-    let lm: extern "C" fn(usize) -> *const f32 = core::mem::transmute(GET_LM);
+    let monde: usize = rd(POOL + POOL_MONDE);
+    let donnees: usize = rd(POOL + POOL_DONNEES);
+    if monde == 0 || donnees == 0 { return; }
+    let paquets = &mut *core::ptr::addr_of_mut!(PAQUETS); // statique : plus de 4 Ko sur la pile demanderait __chkstk (pas de CRT)
+    let mut np = 0usize;
+    // bout de la route pour le trafic : 138 m avant la fin de l'axe (Zones.pm, $FIN ; 12 150 m jusqu'à la v17)
+    let fin = axe_n() as f32 - 1.0 - 139.0;
     for k in 0..NV {
         let v = VEHS[k];
         let d = v.v * (CLOCK - v.t0);
         let s = if v.sens > 0.0 {
-            2500.0 + fmodf(v.s0 - 2500.0 + d, 9650.0)
+            2500.0 + fmodf(v.s0 - 2500.0 + d, fin - 2500.0)
         } else {
-            12150.0 - fmodf(12150.0 - v.s0 + d, 11900.0)
+            fin - fmodf(fin - v.s0 + d, fin - 250.0)
         };
         let [x, y, z, c, p, e] = at(s);
         let cr = c / DEG;
         let (sn, cs) = (sinf(cr), cosf(cr));
         let mut pos = [x + v.r * sn, y - v.r * cs, z + v.r * e];
+        if v.cache { pos[2] -= 5000.0; }
         let (pi, ro) = (atanf(p) * DEG, atanf(e) * DEG);
         let mut rot = if v.sens > 0.0 { [-pi, ro, c + 90.0] } else { [pi, -ro, c - 90.0] };
         if v.avant != 0.0 || v.haut != 0.0 {
@@ -625,21 +631,61 @@ unsafe fn tick(dt: f32) {
             pos[2] += v.haut;
         }
         if v.tangage == v.tangage { rot = [v.tangage, 0.0, rot[2]]; } // pas NAN : lumière
-        // méthode de la DLL d'autoroute (vue fluide en jeu) : position absolue (parent sans
-        // transformation : monde = local), puis matrice monde du noeud écrite directement, car le
-        // moteur ne recalcule que rarement celle des noeuds « statiques » de la scène du circuit
-        set_pos(v.actor, &pos);
+        // matrices monde avant déplacement, pour déplacer les volumes de visibilité de la même façon
+        for j in 0..v.nn { if v.volumes >> j & 1 != 0 { ANCIENNES[k][j] = matrice(GN_WORLD, v.noeuds[j]); } }
+        let node: usize = rd(v.actor + 0x70);
+        if node == 0 { continue; }
+        let idx: i32 = rd(node + 0x50);
+        if idx < 0 { continue; }
+        // coordonnées du moteur = coordonnées absolues (axe) - décalage total de l'origine,
+        // puis passage dans le repère du parent : local = P^-1 (monde - T_p)
+        let d: [f32; 3] = rd(DECALAGE);
+        let mut local = [pos[0] - d[0], pos[1] - d[1], pos[2] - d[2]];
+        let parent: i32 = rd(donnees + idx as usize * 0x18);
+        if parent >= 0 {
+            let im: i32 = rd(donnees + parent as usize * 0x18 + 0x14);
+            let m: [f32; 12] = rd(monde + im as usize * 0x30);
+            local = dans_parent(&m, local);
+        }
+        set_pos(v.actor, &local);
         set_rot(v.actor, &rot);
-        let m = lm(v.actor);
-        if m.is_null() { continue; }
-        let mut buf = Mat([0.0; 12]);
-        for i in 0..12 { buf.0[i] = *m.add(i); }
-        placer_noeuds(&v, &buf);
-        if k == 0 && matches!(FRAME, 120 | 1200 | 3600 | 7200 | 14400) { diagnostic(&v, &pos); }
-        // boîte de collision : corps physique replacé sur la même matrice (setGlobalPose)
-        if v.corps != 0 && DEPLACER_CORPS != 0 {
-            let deplacer: extern "C" fn(usize, *const Mat) = core::mem::transmute(DEPLACER_CORPS);
-            let groupe: usize = rd(v.corps + 0x48);
+        // la scène du circuit est « statique » : le moteur ne recalcule ses matrices monde
+        // qu'au décalage de l'origine. On recalcule nous-mêmes chaque paquet de 128 noeuds touché.
+        let paquet = idx >> 7;
+        let mut deja = false;
+        for i in 0..np { if paquets[i].0 == paquet { deja = true; break; } }
+        if !deja && np < MAX_PAQUETS { paquets[np] = (paquet, node); np += 1; }
+    }
+    if np > 0 {
+        let update: extern "C" fn(usize, usize) = core::mem::transmute(POOL_UPDATE);
+        let statiques = (POOL + POOL_STATIQUES) as *mut u8;
+        let avant = *statiques;
+        *statiques = 1; // inclure les noeuds statiques, comme lors d'un décalage de l'origine
+        for i in 0..np { update(POOL, paquets[i].1); }
+        *statiques = avant;
+    }
+    // volumes de visibilité : même transformation que la matrice monde recalculée
+    for k in 0..NV {
+        let v = VEHS[k];
+        if v.nn == 0 || rd::<usize>(v.actor + 0x70) != v.noeuds[0] { continue; }
+        for j in 0..v.nn {
+            if v.volumes >> j & 1 == 0 { continue; }
+            let nouvelle = matrice(GN_WORLD, v.noeuds[j]);
+            deplacer_volume(v.noeuds[j], &ANCIENNES[k][j], &nouvelle);
+        }
+        if k == 0 && matches!(FRAME, 120 | 1200 | 3600 | 7200 | 14400) {
+            let w = matrice(GN_WORLD, v.noeuds[0]);
+            diagnostic(&v, &[w[3], w[7], w[11]]);
+        }
+    }
+    // boîtes de collision : corps physique replacé sur la matrice monde de son noeud, comme
+    // Physics::Actor::UpdateWorldMatrixFromOwner
+    if DEPLACER_CORPS != 0 {
+        let deplacer: extern "C" fn(usize, usize) = core::mem::transmute(DEPLACER_CORPS);
+        for k in 0..NV {
+            let rb = VEHS[k].corps;
+            if rb == 0 { continue; }
+            let groupe: usize = rd(rb + 0x48);
             if groupe == 0 { continue; }
             let nb: i32 = rd(groupe + 4);
             let tab: usize = rd(groupe + 8);
@@ -647,10 +693,36 @@ unsafe fn tick(dt: f32) {
             for i in 0..nb as usize {
                 let pa: usize = rd(tab + i * 8);
                 if pa == 0 || (rd::<u32>(pa + 0x34) >> 1) & 1 == 0 { continue; } // cinématique seulement
-                deplacer(pa, &buf);
+                let node: usize = rd(pa + 0x20);
+                if node == 0 { continue; }
+                let idx: i32 = rd(node + 0x50);
+                if idx < 0 { continue; }
+                deplacer(pa, monde + idx as usize * 0x30);
             }
         }
     }
+}
+
+/// `P^-1 (w - T_p)` pour une matrice 3x4 du moteur (lignes ; translation en colonne 3).
+/// Signale une fois au journal un parent tourné : `SetRotDeg` reste alors en repère local.
+unsafe fn dans_parent(m: &[f32; 12], w: [f32; 3]) -> [f32; 3] {
+    let (a, b, c) = (m[0], m[1], m[2]);
+    let (e, f, g) = (m[4], m[5], m[6]);
+    let (h, i, j) = (m[8], m[9], m[10]);
+    let r = [w[0] - m[3], w[1] - m[7], w[2] - m[11]];
+    let det = a * (f * j - g * i) - b * (e * j - g * h) + c * (e * i - f * h);
+    let ecart = absf(a - 1.0) + absf(b) + absf(c) + absf(e) + absf(f - 1.0) + absf(g) + absf(h) + absf(i) + absf(j - 1.0);
+    if ecart > 1e-3 && !PARENT_SIGNALE {
+        PARENT_SIGNALE = true;
+        log(&[b"trafic: parent tourne ou mis a l'echelle (orientation non corrigee), ecart x1000 = "], Some((ecart * 1000.0) as i64));
+    }
+    if absf(det) < 1e-6 { return r; }
+    let k = 1.0 / det;
+    [
+        k * ((f * j - g * i) * r[0] + (c * i - b * j) * r[1] + (b * g - c * f) * r[2]),
+        k * ((g * h - e * j) * r[0] + (a * j - c * h) * r[1] + (c * e - a * g) * r[2]),
+        k * ((e * i - f * h) * r[0] + (b * h - a * i) * r[1] + (a * f - b * e) * r[2]),
+    ]
 }
 
 // ---------------------------------------------------------------- liaison avec le modloader
@@ -702,14 +774,31 @@ pub unsafe extern "C" fn ttml_demarrer(api: *const TtmlApi) -> i32 {
     }
     SET_POS = sp;
     SET_ROT = sr;
-    GET_LM = exporte(b"?GetLocalMatrix@Actor@GameServices@PlayAll@@QEBAAEBVMatrix34@Math@3@XZ\0");
-    FORCE_WM = exporte(b"?ForceWorldMatrix@GraphNode@Graphics@PlayAll@@QEAAXAEBVMatrix34@Math@3@@Z\0");
-    GN_WORLD = exporte(b"?GetWorldMatrix@GraphNode@Graphics@PlayAll@@QEBAAEBVMatrix34@Math@3@XZ\0");
-    GN_LOCAL = exporte(b"?GetLocalMatrix@GraphNode@Graphics@PlayAll@@QEBAAEBVMatrix34@Math@3@XZ\0");
-    if GET_LM == 0 || FORCE_WM == 0 || GN_WORLD == 0 || GN_LOCAL == 0 {
-        log(&[b"trafic: Actor::GetLocalMatrix, GraphNode::ForceWorldMatrix, GetWorldMatrix ou GetLocalMatrix introuvable"], None);
+    SET_STATIC = exporte(b"?SetStaticProperty@Actor@GameServices@PlayAll@@AEAAXAEB_N@Z\0");
+    if SET_STATIC != 0 && SET_STATIC - BASE != RVA_SETSTATIC {
+        SET_STATIC = 0;
+    }
+    if SET_STATIC == 0 {
+        log(&[b"trafic: Actor::SetStaticProperty introuvable, vehicules laisses statiques"], None);
+    }
+    // export de données (s_oInstance, m_vShift) : repli sur le RVA, la version est déjà contrôlée
+    let pu = exporte(b"?Update@GraphNodeChunkPool@Graphics@PlayAll@@QEAAXPEAVGraphNode@23@@Z\0");
+    let pool = exporte(b"?s_oInstance@GraphNodeChunkPool@Graphics@PlayAll@@0V123@A\0");
+    let dec = exporte(b"?m_vShift@OriginShift@Core@PlayAll@@0VVector3@Math@3@A\0");
+    if (pu != 0 && pu - BASE != RVA_POOL_UPDATE) || (pool != 0 && pool - BASE != RVA_POOL)
+        || (dec != 0 && dec - BASE != RVA_DECALAGE)
+    {
+        log(&[b"trafic: version de TT3.exe inconnue (GraphNodeChunkPool ou OriginShift deplaces)"], None);
         return 2;
     }
+    POOL_UPDATE = BASE + RVA_POOL_UPDATE;
+    GN_WORLD = exporte(b"?GetWorldMatrix@GraphNode@Graphics@PlayAll@@QEBAAEBVMatrix34@Math@3@XZ\0");
+    if GN_WORLD == 0 {
+        log(&[b"trafic: GraphNode::GetWorldMatrix introuvable"], None);
+        return 2;
+    }
+    POOL = BASE + RVA_POOL;
+    DECALAGE = BASE + RVA_DECALAGE;
     let mv = exporte(b"?MoveWorldMatrixDirectly@Actor@Physics@PlayAll@@UEAAXAEBVMatrix34@Math@3@@Z\0");
     if mv != 0 && mv - BASE == RVA_MOVEWORLDMATRIX {
         DEPLACER_CORPS = mv;
@@ -720,6 +809,7 @@ pub unsafe extern "C" fn ttml_demarrer(api: *const TtmlApi) -> i32 {
         return 3;
     }
     V_LENTE = option_entier(b"vitesse_lente\0", 90) as f32 / 3.6;
+    DENSITE = option_entier(b"densite\0", 100).clamp(0, 200) as u32;
     V_CENTRALE = option_entier(b"vitesse_centrale\0", 110) as f32 / 3.6;
     V_RAPIDE = option_entier(b"vitesse_rapide\0", 130) as f32 / 3.6;
     ACTIF = option_entier(b"trafic_au_depart\0", 1) != 0;
@@ -733,6 +823,7 @@ pub unsafe extern "C" fn ttml_demarrer(api: *const TtmlApi) -> i32 {
         return 4;
     }
     log(&[b"trafic: pret ; points de l'axe = "], Some(axe_n() as i64));
+    log(&[b"trafic: densite (%) = "], Some(DENSITE as i64));
     0
 }
 
@@ -742,6 +833,9 @@ pub unsafe extern "system" fn DllMain(_h: *mut u8, _raison: u32, _r: *mut u8) ->
 }
 
 // ---------------------------------------------------------------- maths (pas de libm : no_std)
+fn absf(x: f32) -> f32 {
+    if x < 0.0 { -x } else { x }
+}
 fn fmodf(x: f32, m: f32) -> f32 {
     x - (x / m) as i64 as f32 * m
 }
