@@ -9,7 +9,7 @@
 #   - IOM_SNAEFELL.PLM : un projecteur avant `_P<avant>_<haut>` et une lumière rouge arrière
 #     `_Q<arriere>_<haut>` par véhicule, copies du projecteur du garage (#e47a71e0), comme les
 #     lampadaires de placer.pl ;
-#   - feux arrière : ceux dessinés sur la carrosserie brillent (feux_texture.pl) ; les verres
+#   - feux arrière : (v8 à v16 : feux_texture.pl, retiré en v17, voitures vertes en jeu) ; les verres
 #     ajoutés par autoroute (`_R`, mal intégrés) sont masqués (Visible = 0).
 # Décalages en cm dans le repère du véhicule : trafic.dll les lit dans le nom et déplace ces
 # acteurs avec le véhicule (et le corps physique des boîtes).
@@ -31,7 +31,6 @@ my %DIM = (
 # Projecteur avant : blanc chaud, portée 60 m, cône de 60 deg ; lumière arrière : rouge, 10 m, large.
 my @PHARE = ('LightLayer=1', 'Radius=60', 'Intensity=60', 'InnerCone=30', 'OuterCone=60', 'CastShadows=0', 'Use Temperature=0', 'Color=1;0.95;0.85;1');
 my @ARRIERE = ('LightLayer=1', 'Radius=12', 'Intensity=20', 'InnerCone=100', 'OuterCone=150', 'CastShadows=0', 'Use Temperature=0', 'Color=1;0.06;0.02;1');
-my $ECLAT = 150;                  # EmissiveRangeMax1 des feux arrière (option feux_eclat du mod, appliquée par setup.lua)
 
 sub run { system(@_) == 0 or die "echec : @_\n" }
 sub plm { my ($cmd, $in, $out, @m) = @_; my $f = "$TMP/plm.args"; open(my $h, '>', $f) or die "$f: $!\n"; print $h map { "$_\n" } @m; close $h;
@@ -77,7 +76,9 @@ plm('add', "$SRC/$MAIN", "$TMP/main.1", @add); plm('set', "$TMP/main.1", "$DST/$
 printf "lumieres des vehicules : %d\n", scalar @add;
 
 # --- feux arrière intégrés à la texture ; verres de autoroute remis tels quels (masqués)
-run("perl ../ghostrider-tt3mods/sources/feux_texture.pl '$SRC' '$DST' '$TMP/feux' $ECLAT");
+# v17 : feux_texture.pl n'est plus appelé (copies GHR05A / GHRTRK1A : carrosseries vertes en jeu)
+# PACLOG du circuit repris de autoroute (bretelle.pl le complète)
+run("mkdir -p '$DST/PACLOG/LEVELS/IOM_SNAEFELL/TRACK_CLYPSE_1' && cp '$SRC/PACLOG/Levels/IOM_SNAEFELL/TRACK_CLYPSE_1/TRACK_CLYPSE_1.PACLOG' '$DST/PACLOG/LEVELS/IOM_SNAEFELL/TRACK_CLYPSE_1/'");
 for my $f ((map { "GRAPH/ROADS/MESH/AUTOROUTE_R_$_.P3D" } sort keys %DIM), 'GRAPH/TRACKS/COMMON/PROPS/PMA/AUTOROUTE_FEU_RGE.PMA') {
     run("cp '$SRC/$f' '$DST/$f'") }
 

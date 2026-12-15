@@ -61,24 +61,9 @@ local function pilotes_noirs(ttm, o)
   end
 end
 
--- Éclat des feux arrière du trafic : EmissiveRangeMax1 des matériaux GHR05A et GHRTRK1A, posés par
--- fichiers/ (sources/feux_texture.pl), réécrit à la valeur de l'option.
-local function feux_trafic(ttm, o)
-  for _, nom in ipairs({ "GHR05A", "GHRTRK1A" }) do
-    ttm.fichiers.modifier("WIN32/GRAPH/TRACKS/COMMON/PROPS/PMA/" .. nom .. ".PMA", function(d)
-      local i = d:find("EmissiveRangeMax1\5\0\0\0", 1, true)
-      if not i then error(nom .. ".PMA : EmissiveRangeMax1 introuvable") end
-      local p = i + 21
-      return d:sub(1, p - 1) .. string.pack("<f", o.feux_eclat) .. d:sub(p + 4)
-    end)
-  end
-  ttm.journal("feux arriere du trafic : eclat %g", o.feux_eclat)
-end
-
 return {
   installer = function(ttm)
     local o = ttm.options
-    feux_trafic(ttm, o)
     if o.livree then livree(ttm, o) end
     if o.phare then phare(ttm, o) end
     if o.pilote_noir then pilotes_noirs(ttm, o) end
