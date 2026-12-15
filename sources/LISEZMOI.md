@@ -4,11 +4,25 @@ Ce qui sert à fabriquer `../archive/` sans en faire partie.
 
 | Commande | Produit |
 |---|---|
+| `bash sources/tout.sh` | **tout** (v18) : route, décor, trafic, départ, densité, `axe.bin`, DLL (environ 2 min) |
 | `bash trafic/construire.sh` | `../archive/natif/trafic.dll` (Rust, `rustup target add x86_64-pc-windows-msvc`, pas de compilateur C) |
 | `perl images.pl` | `../archive/icone.png`, `../archive/banniere.png` |
 | `perl sources/zipper.pl archive ghostrider-<version>.zip` (depuis la racine du dépôt) | archive importable dans le modloader |
 
-`../archive/donnees/axe.bin` et `../archive/fichiers/WIN32/` viennent du mod
+Depuis la v18, la route n'est plus copiée d'`autoroute` : `route/` la construit (dossier temporaire), à partir
+des fichiers du jeu et de l'axe d'`autoroute`, qui n'est jamais modifié.
+
+| Fichier de `route/` | Rôle |
+|---|---|
+| `Zones.pm` | **plan du décor, à modifier pour déplacer ou ajouter des choses** : longueur, arrivée, tunnel, passages, villes, ponts, portiques, arches |
+| `prolonger.pl` | garde les 11 premiers km de l'axe, génère la suite (règles de `tools/trace.pl`) |
+| `formes.pl` | écrit les formes neuves (P3D) et les matériaux lumineux ; couleurs et éclats en tête |
+| `construire.sh`, `placer.pl`, `vehicules.pl` | copies de celles d'`autoroute`, étendues à 20 tronçons |
+| `trace.txt` | axe de la dernière construction |
+
+La DLL déduit la fin du trafic de la longueur de `axe.bin` (138 m avant le bout, comme `$FIN` de `Zones.pm`).
+
+Jusqu'à la v17, `../archive/donnees/axe.bin` et `../archive/fichiers/WIN32/` venaient du mod
 `autoroute` (`construire.sh`, puis `trafic/axe.bin`). Un nouvel axe demande de recopier les
 deux ensemble : les noms des acteurs `Trafic_*` des PLM dépendent de l'axe.
 
@@ -25,7 +39,7 @@ perl -Itools ../ghostrider-tt3mods/sources/trafic_plus.pl out/mods/autoroute/WIN
 Les décalages (cm, repère du véhicule) sont dans les noms (`_C<avant>_<haut>`, `_P…`, `_Q…`) :
 `trafic.dll` les lit, il n'y a rien d'autre à synchroniser.
 
-`trafic_plus.pl` appelle `feux_texture.pl` : feux arrière dessinés sur la carrosserie rendus
+Jusqu'à la v16, `trafic_plus.pl` appelait `feux_texture.pl` : feux arrière dessinés sur la carrosserie rendus
 brillants (masque tiré des triangles de l'arrière des modèles, dans l'espace UV, et de la
 couleur rouge), nouveaux matériaux et textures listés dans le `.PACLOG` du circuit. Variable
 `FEUX_APERCU=1` : image de contrôle du masque, sans rien écrire dans l'archive.
@@ -57,3 +71,10 @@ bretelle ; matériaux nouveaux ajoutés au `.PACLOG`.
 - v15 : volumes de visibilité (sphère et boîte monde des `BoundedVolume` du véhicule et de ses
   descendants, dans leur `VolumePool`) déplacés avec la matrice ; matrices monde des descendants
   écrites aussi. Lignes « diag » dans le journal à 5 images de la course. Version v14 : `trafic/lib.rs.v14`.
+- v16 : v15 vue en jeu, trafic immobile. Retour à la méthode d'avant la v14 (`trafic/lib.rs.avant_methode_autoroute` :
+  `SetPos` dans le repère du parent, moins le décalage de l'origine, puis `GraphNodeChunkPool::Update`), plus le
+  déplacement des volumes de visibilité de la v15. Version v15 : `trafic/lib.rs.v15`.
+- v17 : option `densite` (0 à 200 %, tirage stable par véhicule, véhicules écartés 5 km sous la route).
+  `densite.pl`, lancé depuis tt3-decomp après `trafic_plus.pl`, double le parc dans les deux PLM (copies `Trafic_C` / `Trafic_D`). `feux_texture.pl` n'est
+  plus appelé par `trafic_plus.pl` (copies `GHR05A` / `GHRTRK1A` : voitures vertes en jeu) ; le PACLOG du circuit est
+  copié depuis autoroute avant `bretelle.pl`.

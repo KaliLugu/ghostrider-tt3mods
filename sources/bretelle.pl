@@ -15,7 +15,7 @@
 #     dévié par l'aire et la bretelle ; remise en piste gardée ;
 #   - AUTOROUTE_T05.P3D : glissière gauche et muret de rive enfoncés de 3 m sous le tablier dans
 #     la même zone (seuls les sommets bougent : tools/p3dpatch.pl --obj).
-use strict; use warnings; use TT3; use Digest::MD5 qw(md5);
+use strict; use warnings; use TT3; use FindBin; use lib "$FindBin::Bin/route"; use Zones; use Digest::MD5 qw(md5);
 my ($AXE, $SRC, $DST, $TMP) = @ARGV; die "usage: $0 AXE.TXT AUTOROUTE/WIN32 ARCHIVE/WIN32 TMP\n" unless $TMP;
 mkdir $TMP;
 my $TRK = 'LEVELS/IOM_SNAEFELL/TRACK_CLYPSE_1/TRACK_CLYPSE_1.PLM';
@@ -89,7 +89,9 @@ my $q = $t->{byid}{ hex 'fc9838ee' } or die "StartingGrid_Queue introuvable\n";
 my $fin = $t->{byid}{ hex '33d697b1' } or die "RC2EndLaneTrigger introuvable\n";
 my ($SJ) = projeter(cadre_monde($q)); my ($SF) = projeter(cadre_monde($fin));
 die sprintf("ligne de depart en s = %.0f, arrivee en s = %.0f : inattendu\n", $SJ, $SF) unless $SJ > 1000 && $SJ < $LIGNE - 500 && $SF > $LIGNE + 3000;
-sub recaler { my $s = shift; $s < $SJ ? $s + $LIGNE - $SJ : $s <= $SF ? $LIGNE + ($s - $SJ) * ($SF - $LIGNE) / ($SF - $SJ) : $s }
+# v18 : l'arrivée passe de $SF à $SF2 (axe prolongé) ; ce qui est après la ligne d'arrivée est décalé d'autant
+my $SF2 = $Zones::ARRIVEE; die "arrivee hors de l'axe\n" unless $SF2 < $#T - 300;
+sub recaler { my $s = shift; $s < $SJ ? $s + $LIGNE - $SJ : $s <= $SF ? $LIGNE + ($s - $SJ) * ($SF2 - $LIGNE) / ($SF - $SJ) : $s + $SF2 - $SF }
 # position monde -> position monde recalée et déviée ; écart de cap (deg)
 sub deplacer { my ($x, $y, $z) = @_; my ($s, $r, $h) = projeter($x, $y, $z); my $s2 = recaler($s);
     my ($x2, $y2, $z2, $c2) = W2($s2, $r + deviation($s2), $h); my (undef, undef, undef, $c1) = W2($s, $r, 0); ($x2, $y2, $z2, $c2 - $c1) }
@@ -101,11 +103,12 @@ sub cadre_monde { my $n = shift; my ($ox, $oy, $oz, $a) = repere($t, $n->{parent
     my ($x, $y) = @{ $n->{t} }[0, 1]; ($ox + $x * cos($a) - $y * sin($a), $oy + $x * sin($a) + $y * cos($a), $oz + $n->{t}[2]) }
 sub vers_local { my ($p, $n, $x, $y, $z) = @_; my ($ox, $oy, $oz, $a) = repere($p, $n->{parent} ? $p->{byid}{ $n->{parent} } : undef);
     my ($dx, $dy) = ($x - $ox, $y - $oy); ($dx * cos(-$a) - $dy * sin(-$a), $dx * sin(-$a) + $dy * cos(-$a), $z - $oz) }
-# éléments du départ (circuit) : file, portique, caméras de la grille, repère de distance
-for my $hx (qw(fc9838ee 64ad5bf9 cab4e013 2df3ecb5 e5b67aa0 2f2fad61)) { my $n = $t->{byid}{ hex $hx } or die "#$hx introuvable\n";
+# éléments du départ (circuit) : file, portique, caméras de la grille, repère de distance ; puis ceux de
+# l'arrivée (les quatre que placer.pl projette sur l'axe)
+for my $hx (qw(fc9838ee 64ad5bf9 cab4e013 2df3ecb5 e5b67aa0 2f2fad61 33d697b1 5f19aada 4f3016d0 08b2ed4b)) { my $n = $t->{byid}{ hex $hx } or die "#$hx introuvable\n";
     my ($x, $y, $z, $dc) = deplacer(cadre_monde($n)); my @l = vers_local($t, $n, $x, $y, $z);
     push @set, sprintf('#%s:pos=%.4f,%.4f,%.4f', $hx, @l), sprintf('#%s:rot=%.4f,%.4f,%.4f', $hx, @{ $n->{t} }[3, 4], $n->{t}[5] + $dc) }
-printf "course : ligne de depart %.0f -> %d m, arrivee en %.0f m (course de %.0f m au lieu de %.0f)\n", $SJ, $LIGNE, $SF, $SF - $LIGNE, $SF - $SJ;
+printf "course : ligne de depart %.0f -> %d m, arrivee en %.0f m (course de %.0f m au lieu de %.0f)\n", $SJ, $LIGNE, $SF2, $SF2 - $LIGNE, $SF - $SJ;
 
 plm('add', "$DST/$TRK", "$TMP/bre.1", @add); plm('set', "$TMP/bre.1", "$DST/$TRK", @set); unlink "$TMP/bre.1";
 printf "bretelle : %d boites de sol, %d boites de glissiere ouvertes (s %d a %d), depart en s = %d\n", $nb, $nr, $OUVERT_DE, $OUVERT_A, $DEPART;
