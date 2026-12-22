@@ -1,0 +1,46 @@
+name: release
+
+# Pousser un tag vX.Y.Z (ex. git tag -a v1.2.0 -m "..." && git push origin v1.2.0) :
+# le zip du mod est reconstruit depuis archive/ et publié dans une release GitHub.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tag annoté complet, pour en reprendre le message
+
+      - name: Vérifier que mod.toml a la version du tag
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          mod=$(sed -n 's/^version = "\(.*\)"/\1/p' archive/mod.toml)
+          if [ "$tag" != "$mod" ]; then
+            echo "::error::tag v$tag mais archive/mod.toml dit version = \"$mod\""
+            exit 1
+          fi
+          echo "version=$mod" >> "$GITHUB_OUTPUT"
+
+      - name: Construire le zip
+        run: perl sources/zipper.pl archive "ghostrider-${{ steps.version.outputs.version }}.zip"
+
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="ghostrider-${{ steps.version.outputs.version }}.zip"
+          sha256sum "$zip" > "$zip.sha256"
+          # checkout peut réduire le tag annoté à un tag léger : on le recharge tel quel
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)' > notes.md
+          [ -s notes.md ] || echo "GhostRider ${{ steps.version.outputs.version }}" > notes.md
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" \
+            --title "GhostRider ${{ steps.version.outputs.version }}" \
+            --notes-file notes.md
