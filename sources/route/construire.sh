@@ -98,7 +98,9 @@ echo "panneaux : $(wc -l < "$TMP/panneaux.txt")"
 # ou souple ; source sous out/WIN32/GRAPH, ou fichier deja construit ; materiau : PSI ou DATA:/....PMA).
 # L'objet va dans le troncon qui contient s0. Grille du relief pour poser au sol (tools/relief.pl).
 GR=$TMP/relief.txt
-perl tools/relief.pl out/terrain_ile.obj "$GR" --pas 25 --zone "$(perl -e 'my ($a,$b,$c,$d)=(9e9,-9e9,9e9,-9e9); open(my $t,"<",shift); while(<$t>){ next if /^#/; my @v=split; $a=$v[1] if $v[1]<$a; $b=$v[1] if $v[1]>$b; $c=$v[2] if $v[2]<$c; $d=$v[2] if $v[2]>$d } printf "%d,%d,%d,%d",$a-600,$b+600,$c-600,$d+600' "$M/trace.txt")" >/dev/null
+perl tools/relief.pl out/terrain_ile.obj "$GR" --pas 25 --zone "$(perl -e 'my ($a,$b,$c,$d)=(9e9,-9e9,9e9,-9e9); open(my $t,"<",shift); while(<$t>){ next if /^#/; my @v=split; $a=$v[1] if $v[1]<$a; $b=$v[1] if $v[1]>$b; $c=$v[2] if $v[2]<$c; $d=$v[2] if $v[2]>$d } printf "%d,%d,%d,%d",$a-900,$b+900,$c-900,$d+900' "$M/trace.txt")" >/dev/null
+# v24 : sol de terre le long de l'autoroute (Terre.pm) : la grille du decor le suit ; formes.pl garde le relief du jeu
+cp "$GR" "$TMP/relief_jeu.txt"; perl "$R/terre.pl" "$M/trace.txt" "$TMP/relief_jeu.txt" "$GR"
 # aire d'autoroute, a gauche, sur la droite de s = 3 462 a 4 342 : plate-forme au niveau de la route
 # (dalle 59 x 8 = 354 x 45,6 m, de 15,2 a 60,8 m de l'axe), rive, piles, batiments, lampadaires, buissons
 perl tools/p3drepeat.pl "out/$G/ROADS/MESH/TARMAC_LARGE_04.P3D" "$TMP/aire0.p3d" --rows 59 --cols 8 --sans-lod --plat --marge 0.2 >/dev/null
@@ -143,7 +145,7 @@ l(7680, 'poser', $L, $LP, '--s ' . ls(7680, 8280, 120) . ' --lat 75 --demi-tour 
 l(7620, 'poser', 'VEGETATIONS/HEDGES/MESH/HEDGE_02.P3D', "out/$G/VEGETATIONS/HEDGES/HEDGE_02.PSI", '--s ' . ls(7620, 8380, 18) . ' --lat 68 --sol GR');
 l(7600, 'poser', $W, $WP, '--s ' . ls(7600, 8400, 8.5) . ' --lat 14.95 --echelle-objet 1,6,3 --z 1.33');
 # ponts au-dessus : tablier de 120 x 10 x 1,2 m a 6,5 m au-dessus de la route, garde-corps, piles jusqu'au sol
-for my $s (5600, 9100) { l($s, 'poser', $W, $WP, "--s $s --lat 0 --echelle-objet 186,7,1.1 --z 6.99 --sans-devers");
+for my $s (@Zones::PONTS_DECOR) { l($s, 'poser', $W, $WP, "--s $s --lat 0 --echelle-objet 186,7,1.1 --z 6.99 --sans-devers");
     l($s, 'poser', $W, $WP, sprintf('--s %.1f,%.1f --lat 0 --echelle-objet 186,0.2,1 --z 8.14', $s - 4.8, $s + 4.8));
     l($s, 'poser', $W, $WP, "--s $s --lat -45,-22,22,45 --echelle-objet 3,3,14 --z 6.5 --sans-devers --jusquau-sol GR") }
 # v21 : haies sur les bords du tablier, par portions de 150 m (une sur deux de chaque cote, en quinconce),
@@ -176,7 +178,8 @@ for (my $s = 3850; $s <= 4150; $s += 50) { my @w = W($s, -55.4); printf "%.2f %.
 for (my $s = 7680; $s <= 8280; $s += 120) { my @w = W($s, 78.6); printf "%.2f %.2f %.2f\n", @w[0, 1], sol(@w[0, 1]) + 11 }   # zone : bras vers la zone
 PERL
 echo "lumieres du decor : $(wc -l < "$M/lumieres_decor.txt")"
-perl "$R/formes.pl" "$M/trace.txt" "$GR" "$M/$G" "$TMP"; cat "$TMP/formes_lumieres.txt" >> "$M/lumieres_decor.txt"
+for f in MESH/RIVER.P3D RIVER_SLOW.PSI PMA/RIVER_SLOW.PMA; do need "$G/PROPS/RAILCLONES/RIVER/$f" CHUNK_0_PART0001.PKG; done   # v26 : eau du lac
+perl "$R/formes.pl" "$M/trace.txt" "$GR" "$M/$G" "$TMP" "$TMP/relief_jeu.txt"; cat "$TMP/formes_lumieres.txt" >> "$M/lumieres_decor.txt"
 for i in $(seq 0 $((NT - 1))); do
     N=$(printf 'AUTOROUTE_T%02d' $((i + 1))); S0=$(perl -e "print $i * $SEG"); SM=$(perl -e "print(($i + 0.5) * $SEG)")
     LS=$(perl -MZones -e "print join ',', grep { !Zones::couvert(\$_) } map { $S0 + 60 * \$_ } 0 .. 15")       # lampadaires : tous les 60 m depuis le debut du troncon
@@ -282,6 +285,17 @@ mapfile -t NUIT < <(perl tools/plm.pl dump "$M/$P" | perl -e '
     flush(); print "$_\n" for @out;')
 echo "nuit : ${#NUIT[@]} reglages"
 [ "${#NUIT[@]}" -gt 200 ] || { echo "jeux d heure introuvables dans $P" >&2; exit 1; }
+# v27 : option « nuit » du mod. jour.txt = memes reglages, valeurs d'origine (lues avant la nuit) : tout.sh en tire le PLM de jour
+printf '%s\n' "${NUIT[@]}" > "$TMP/nuit.txt"
+perl tools/plm.pl dump "$M/$P" | perl -e '
+    my ($nf) = @ARGV; my (%blk, $id); while (<STDIN>) { if (/^\s*\[#([0-9a-f]{8})\]/) { $id = $1; next } push @{ $blk{$id} }, $_ if $id }
+    open(my $n, "<", $nf) or die; my $k = 0;
+    while (<$n>) { chomp; my ($e, $key) = /^#([0-9a-f]{8}):(.+?)=/ or die "reglage inattendu : $_\n"; my @l = @{ $blk{$e} || die "#$e absent du PLM\n" }; my $v;
+        my ($c, $p) = $key =~ /^(\w+)\.(.+)$/ ? ($1, $2) : (undef, $key);
+        if (defined $c) { my $in; for (@l) { if (/<PlayAll::\w+::(\w+)>/) { $in = $1 eq $c; next } if ($in && /^\s+\Q$p\E = (.*)$/) { $v = $1; last } } }
+        unless (defined $v) { for (@l) { if (/^\s+\Q$key\E = (.*)$/) { $v = $1; last } } }
+        die "#$e : $key introuvable\n" unless defined $v; print "#$e:$key=$v\n"; $k++ }
+    print STDERR "jour : $k reglages d origine\n"' "$TMP/nuit.txt" > "$M/jour.txt"
 perl tools/plm.pl set "$M/$P" "$M/$P.tmp" "${NUIT[@]}" | tail -1
 mv -f "$M/$P.tmp" "$M/$P"
 

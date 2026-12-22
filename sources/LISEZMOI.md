@@ -17,6 +17,10 @@ des fichiers du jeu et de l'axe d'`autoroute`, qui n'est jamais modifié.
 | `Zones.pm` | **plan du décor, à modifier pour déplacer ou ajouter des choses** : longueur, arrivée, tunnel, passages, villes, ponts, portiques, arches |
 | `prolonger.pl` | garde les 11 premiers km de l'axe, génère la suite (règles de `tools/trace.pl`) |
 | `formes.pl` | écrit les formes neuves (P3D) et les matériaux lumineux ; couleurs et éclats en tête |
+| `construire.sh` (v27) | écrit aussi `jour.txt` : les réglages de l'étape nuit avec leurs valeurs d'origine ; `tout.sh` en tire `../archive/donnees/IOM_SNAEFELL_JOUR.PLM` (option `nuit` du mod) |
+| `Terre.pm` | v24 : sol de terre le long de l'autoroute (profil accotement / fossé / champs / talus, rampes des ponts, vallées de `Zones.pm`) ; réglages en tête |
+| `terre.pl` | v24 : remplace le relief du jeu par ce sol dans la grille du décor : ce qui est posé « au sol » (`--sol`, `--jusquau-sol`, villes) suit les champs |
+| `formes.pl` (v25) | campagne : hameaux, fermes, éoliennes (`@HAMEAUX`, `$FERMES`, `@EOLIENNES` de `Zones.pm`), haies bocagères faites en géométrie (une copie de `HEDGE_02` pèse environ 1 500 sommets : 2 000 haies auraient ajouté plus de 100 Mo) ; v26 : routes secondaires, ligne haute tension, station-service, chantier, château, lac (matériau RIVER_SLOW du jeu), bosquets, clôture, panneaux de sortie et à messages variables, parcelles labourées et roche sur les pentes. Tranchées : `@TRANCHEES` de `Zones.pm`, lues par `Terre.pm` |
 | `construire.sh`, `placer.pl`, `vehicules.pl` | copies de celles d'`autoroute`, étendues à 20 tronçons |
 | `trace.txt` | axe de la dernière construction |
 

@@ -1,15 +1,15 @@
 format = 2
 id = "ghostrider"
 nom = "GhostRider"
-version = "1.1.0"
+version = "1.2.0"
 auteurs = []
-description = "Autoroute 2x3 voies de nuit de 19 km sur Clypse section 1 (course de 13,9 km) : viaduc, tunnel sous la montagne avec grotte bleue, villes éclairées, ponts, passages couverts et arches lumineuses, avec trafic dans les deux sens (collision, phares qui éclairent, feux arrière, densité réglable), GSX-R noires avec phare, pilotes en cuir noir, compteur façon GSX-R1000 K8 sur les GSX-R."
+description = "Autoroute 2x3 voies de nuit de 19 km sur Clypse section 1 (course de 13,9 km) : campagne en herbe (haies bocagères, hameaux et fermes éclairés, éoliennes, ligne haute tension, château, routes secondaires, tranchées), viaduc au-dessus d'un lac, station-service, chantier de nuit, tunnel sous la montagne avec grotte bleue, villes éclairées, ponts, passages couverts et arches lumineuses, avec trafic dans les deux sens (collision, phares qui éclairent, feux arrière, densité réglable), GSX-R noires avec phare, pilotes en cuir noir, compteur façon GSX-R1000 K8 et +50 ch (réglable) sur les GSX-R."
 icone = "icone.png"
 banniere = "banniere.png"
 teste_en_jeu = false
 
 dependances = []
-incompatibles = ["autoroute", "ligne_droite", "black_rider", "compteur_gsxr_k8", "black_gsxr", "gsxr_noir", "texture_gsxr_rouge"]
+incompatibles = ["autoroute", "ligne_droite", "black_rider", "compteur_gsxr_k8", "black_gsxr", "gsxr_noir", "texture_gsxr_rouge", "gsxr1000_400ch"]
 
 [jeu]
 builds = ["675b5155-1e78000"]
@@ -20,20 +20,25 @@ ajoutees = [
 ]
 modifiees = []
 
+[options.nuit]
+type = "booleen"
+defaut = true
+description = "De nuit"
+
 [options.livree]
 type = "booleen"
 defaut = true
-description = "Livrée unie sur les cinq GSX-R1000R"
+description = "Livrée unie"
 
 [options.couleur]
 type = "texte"
 defaut = "141414"
-description = "Couleur du carénage, RRGGBB en hexadécimal (141414 : noir qui garde les reflets)."
+description = "Couleur de la livrée (RRGGBB)"
 
 [options.phare]
 type = "booleen"
 defaut = true
-description = "Phare sur les cinq GSX-R1000R"
+description = "Phare"
 
 [options.phare_intensite]
 type = "reel"
@@ -52,52 +57,59 @@ description = "Portée du phare (m)"
 [options.pilote_noir]
 type = "booleen"
 defaut = true
-description = "Pilotes des cinq GSX-R en noir : combinaison cuir, gants, bottes, casque et visière"
+description = "Pilotes en noir"
 
 [options.pilote_cuir]
 type = "texte"
 defaut = "212021"
-description = "Couleur de la combinaison, des gants et des bottes, RRGGBB (212021 : cuir noir qui garde les reflets)"
+description = "Couleur du cuir (RRGGBB)"
 
 [options.pilote_casque]
 type = "texte"
 defaut = "101010"
-description = "Couleur du casque et de la visière, RRGGBB"
+description = "Couleur du casque (RRGGBB)"
+
+[options.puissance_bonus]
+type = "entier"
+defaut = 50
+min = 0
+max = 80
+description = "Puissance ajoutée aux GSX-R (ch, ~199 d'origine)"
 
 [options.densite]
 type = "entier"
 defaut = 100
 min = 0
 max = 200
-description = "Densité du trafic en % (100 : trafic d'origine, 115 véhicules ; 200 : 224 véhicules ; 0 : aucun)"
+description = "Densité du trafic (%)"
 
 [options.vitesse_lente]
 type = "entier"
 defaut = 90
 min = 0
 max = 250
-description = "Vitesse du trafic sur la voie de droite (km/h)"
+description = "Vitesse voie de droite (km/h)"
 
 [options.vitesse_centrale]
 type = "entier"
 defaut = 110
 min = 0
 max = 250
-description = "Vitesse du trafic sur la voie du milieu (km/h)"
+description = "Vitesse voie du milieu (km/h)"
 
 [options.vitesse_rapide]
 type = "entier"
 defaut = 130
 min = 0
 max = 250
-description = "Vitesse du trafic sur la voie de gauche (km/h)"
+description = "Vitesse voie de gauche (km/h)"
 
 [options.trafic_au_depart]
 type = "booleen"
 defaut = true
-description = "Le trafic roule dès le lancement du jeu"
+description = "Trafic actif au départ"
 
 [options.touche_trafic]
 type = "touche"
 defaut = "F7"
-description = "Arrête ou relance le trafic"
+description = "Touche du trafic"

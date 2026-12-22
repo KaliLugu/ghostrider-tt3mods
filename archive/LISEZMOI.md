@@ -1,15 +1,15 @@
 # Mod « GhostRider »
 
-Une autoroute **2 × 3 voies** de 18,9 km, de nuit, au-dessus du sud et de l'est de l'île, sur la
-course **Clypse – section 1** (13,9 km) : viaduc, tunnel, villes, ponts, 528 lampadaires, glissières et terre-plein en béton, trafic
+Une autoroute **2 × 3 voies** de 18,9 km, de nuit, dans le sud et l'est de l'île, sur la
+course **Clypse – section 1** (13,9 km) : campagne en herbe, viaduc, tunnel, villes, ponts, 528 lampadaires, glissières et terre-plein en béton, trafic
 dans les deux sens, phare sur les GSX-R, pilotes des GSX-R en cuir noir (casque et visière
 noirs), compteur des GSX-R façon **GSX-R1000 K8** (cadran à aiguille, écran LCD,
-témoin de point mort), livrée noire des GSX-R. La livrée de `black_gsxr` est incluse : inutile
+témoin de point mort), livrée noire des GSX-R, **+50 ch** sur les GSX-R (réglable). La livrée de `black_gsxr` est incluse : inutile
 d'installer ce mod à part.
 
 Mod de référence du **format 2** ([docs/format-mod.md](../../../../docs/format-mod.md),
 [docs/modloader.md](../../../../docs/modloader.md)) : ce dossier est exactement le contenu de
-l'archive `ghostrider-1.1.0.zip`.
+l'archive `ghostrider-1.2.0.zip`.
 
 ## Contenu
 
@@ -19,12 +19,13 @@ ghostrider/
 ├── LISEZMOI.md
 ├── icone.png              256 × 256
 ├── banniere.png           1280 × 320
-├── setup.lua              installer : livrée, phare, pilotes noirs (pas de demarrer)
+├── setup.lua              installer : jour ou nuit, livrée, phare, pilotes noirs, puissance (pas de demarrer)
 ├── lua/ppf.lua            ajout d'un acteur enfant dans un prefab .PPF
 ├── lua/ptx.lua            remplissage d'une texture PTX DXT1 zone par zone (livrée, pilotes noirs)
 ├── donnees/
 │   ├── phare.xml          acteur « Phare » ({uid}, {intensite}, {portee} remplacés)
-│   └── axe.bin            axe de l'autoroute, lu par trafic.dll
+│   ├── axe.bin            axe de l'autoroute, lu par trafic.dll
+│   └── IOM_SNAEFELL_JOUR.PLM  PLM principal sans la nuit (option `nuit` décochée)
 ├── fichiers/COMMON/          compteur K8 : mise en page (UIBK), échelle du compte-tours (COCKPITAPL.CFG)
 ├── fichiers/WIN32/
 │   ├── LEVELS/IOM_SNAEFELL/…/*.PLM (2)       nuit, tracé, décor, véhicules, leurs boîtes de collision et lumières
@@ -42,10 +43,11 @@ ghostrider/
 | `fichiers/` | décor et circuit : fichiers propres au mod, remplacés en entier |
 | `fichiers/` (compteur) | compteur K8 repris tel quel du mod `compteur_gsxr_k8` (version 9) : toujours installé, pas d'option (`fichiers/` est posé avant `setup.lua`) |
 | `installer` + `lua/` + `donnees/phare.xml` | les `.PPF` des GSX-R ne sont pas remplacés : `ttm.fichiers.modifier` y insère l'acteur « Phare ». Un autre mod peut modifier les mêmes fichiers. Avec les valeurs par défaut, le résultat est identique, à l'octet près, aux `.PPF` du mod `autoroute` |
-| `[options]` | livrée (oui/non, couleur), phare (oui/non, intensité, portée), pilotes noirs (oui/non, couleur du cuir, du casque), vitesse de chaque voie, densité du trafic, trafic au départ, touche |
+| `[options]` | nuit (oui/non), livrée (oui/non, couleur), phare (oui/non, intensité, portée), pilotes noirs (oui/non, couleur du cuir, du casque), puissance ajoutée aux GSX-R (0 à 80 ch, 50 par défaut), vitesse de chaque voie, densité du trafic, trafic au départ, touche |
 | `natif/trafic.dll` | ABI `ttml` : événement `image`, options lues par `api->option`, axe lu dans `donnees/`, touche `touche_trafic` (F7) et durée des images (horloge de Windows) gérées par la DLL ; `basculer` et `actif` exposées à Lua |
 | `installer` + `lua/ptx.lua` (pilotes) | les textures `RIDER006`, `014`, `018`, `054`, `057` `_D` sont recalculées depuis `ttm.fichiers.origine` et remplacées par `ttm.fichiers.ecrire` (repris du mod `black_rider`) : rien à livrer, 28 Mo évités |
 | `installer` + `lua/ptx.lua` (livrée) | `FAIRBODY_D.PTX` des cinq GSX-R recalculée depuis `ttm.fichiers.origine` et remplacée par `ttm.fichiers.ecrire` (repris du mod `black_gsxr`) |
+| `installer` (puissance) | `GSXR1000R.DYN` (partagé par les cinq GSX-R) modifié par `ttm.fichiers.modifier` : seul `Engine Peak torque` est multiplié (117,6 → 147,2 Nm pour +50 ch, ~199 → ~249 ch). Courbe, régime max, boîte et aides du jeu inchangés. **Pas encore testé en jeu** |
 | pas de `demarrer` | tout ce qui tourne en jeu est dans la DLL : le mod ne dépend que de la partie native du modloader |
 | `[jeu] builds` | la DLL lit la table des acteurs à une adresse fixe : seul ce build de `TT3.exe` est accepté |
 | `[dll] modifiees = []` | aucun octet d'un module existant n'est modifié : la DLL ne fait qu'appeler des fonctions exportées du jeu |
@@ -67,22 +69,51 @@ prend la bretelle d'insertion et on rejoint la voie lente entre s = 4 150 et 4 3
 du trafic. La ligne de départ est sur l'aire, juste devant la moto : course de 13,9 km jusqu'à l'arrivée. **F7** arrête ou
 relance le trafic.
 
-## Le parcours (version 1.1.0)
+## Le parcours (version 1.2.0)
 
 | Abscisse | Décor |
 |---|---|
+| 3 700 – 4 060 m | station-service du sens inverse, à droite |
 | 4 010 m | départ sur l'aire de repos, bretelle |
+| 4 440 – 4 840 m | tranchée dans la roche |
 | 4 900 – 7 300 m | première ville (34 immeubles aux fenêtres éclairées), portiques |
 | 6 600 – 6 780 m | passage couvert, plafonniers orange |
 | 7 600 – 8 400 m | zone industrielle (déjà là en v17) |
 | 8 500 – 9 900 m | quelques tours, portiques |
+| 9 450 – 9 750 m | chantier de nuit sur l'accotement du sens inverse |
+| 10 000 – 10 600 m | **viaduc** au-dessus d'une vallée et de son lac |
 | 11 310 – 11 560 m | murs de soutènement en béton qui montent |
 | 11 560 – 13 130 m | **tunnel sous une montagne** : caisson éclairé en orange, voûte en roche au néon, grotte bleue qui s'élargit (12 250 – 12 480 m), façade à deux ouvertures rondes, fin de la voûte |
 | 13 130 – 13 380 m | murs de brique qui redescendent, éclairage orange ensuite |
-| 13 820 – 13 940 m | second passage couvert |
-| 14 150 – 17 800 m | grande ville (64 immeubles), 3 ponts au-dessus, portiques |
+| 13 820 – 13 940 m | second passage couvert, dans une tranchée (13 700 – 14 120 m) |
+| 14 150 – 17 800 m | grande ville (64 immeubles), 3 ponts au-dessus, portiques ; château à gauche vers 15 200 m |
 | 17 644 – 17 884 m | 5 arches blanches avant l'arrivée |
 | 17 900 m | arrivée (11 331 m jusqu'à la v17) |
+
+Depuis la 1.2.0, l'autoroute ne survole plus l'île à 50-140 m : un sol en herbe la borde sur toute sa
+longueur. On trouve successivement un accotement, un fossé à 22 m de l'axe, des champs légèrement vallonnés
+jusqu'à 200 m, puis un talus qui rejoint le relief de l'île à 700 m. Des rampes de terre montent aux ponts.
+Les bâtiments, la zone industrielle et les piles des ponts sont posés sur ce sol. Ce sol n'a **pas de collision** :
+la moto qui sort de la chaussée passe au travers, comme avant dans le vide.
+
+La campagne compte :
+- 21 km de **haies bocagères** perpendiculaires et parallèles à l'autoroute, avec des bosses en guise d'arbres ;
+- 17 **hameaux** et 18 **fermes** entre 240 et 600 m de l'axe, soit 113 maisons et hangars, avec environ 400
+  fenêtres allumées et un éclairage de rue ;
+- 19 **éoliennes** de 117 m en 4 parcs, avec un feu rouge sur la nacelle ;
+- 5 **routes secondaires** qui passent sur les ponts, descendent leurs rampes et finissent dans un hameau,
+  éclairées au sodium, avec des panneaux de sortie bleus 1 000 et 500 m avant ;
+- une **ligne à haute tension** de 23 pylônes en treillis (feu rouge au sommet), qui traverse l'autoroute vers 7 100 m ;
+- une **clôture d'emprise** à 27 m de l'axe, des **bosquets** sur les talus et au pied des rampes ;
+- des **champs labourés** (un sur trois) et de la **roche** sur les pentes de plus de 37° ;
+- 3 **tranchées** où l'autoroute passe entre deux parois de roche ;
+- un **lac** au fond de la vallée, sous le viaduc (matériau d'eau des rivières du jeu) ;
+- une **station-service** éclairée côté sens inverse, en face de l'aire ;
+- un **chantier de nuit** sur l'accotement du sens inverse : cônes, balises, camion à flèche lumineuse, tour d'éclairage ;
+- des **panneaux à messages variables** (lettres orange) sur un portique sur deux ;
+- un **château** éclairé sur le talus, à gauche vers 15 200 m.
+
+Tout se règle dans `sources/route/Zones.pm`.
 
 Repris d'un modèle 3D de référence, en miroir : on roule à gauche. La seconde ouverture ronde donne sur une
 bretelle décorative, fermée par la glissière. Les textes des panneaux sont des barres neutres.
@@ -90,7 +121,7 @@ bretelle décorative, fermée par la glissière. Les textes des panneaux sont de
 ## État
 
 Version publiée : **1.1.0**. Les numéros v4 à v19 ci-dessous sont ceux des constructions locales ; la 1.1.0
-correspond à la v19.
+correspond à la v19. Le sol de terre de la 1.2.0 (v24) n'a **pas encore été vu en jeu**. L'option `nuit` (décochée : jour) n'a pas encore été essayée non plus : elle remplace le PLM principal par `donnees/IOM_SNAEFELL_JOUR.PLM`, identique à celui de la nuit sauf les 297 réglages d'heure, remis aux valeurs du jeu. Les lampadaires, fenêtres et néons restent allumés le jour.
 
 - Autoroute, lumières, phare, course jusqu'à l'arrivée : **testés en jeu** (mod `autoroute`).
 - Trafic : **vu en jeu en v3**, mais il avançait par sauts : la scène du circuit est « statique »

@@ -1,4 +1,4 @@
--- GhostRider : livrée noire, phare et pilotes noirs des GSX-R (installation). Le trafic et sa
+-- GhostRider : livrée noire, phare, pilotes noirs et puissance des GSX-R (installation). Le trafic et sa
 -- touche sont entièrement dans natif/trafic.dll : pas de partie `demarrer`.
 local ppf = require("ppf")
 local ptx = require("ptx")
@@ -61,11 +61,55 @@ local function pilotes_noirs(ttm, o)
   end
 end
 
+-- Puissance : les cinq GSX-R partagent GSXR1000R.DYN. Seul « Engine Peak torque » est multiplié :
+-- la forme de la courbe, le régime max, la boîte et les aides (antipatinage, anti-wheeling du
+-- .PPF) restent ceux du jeu, la puissance arrive donc au même régime, juste plus fort.
+local DYN = "COMMON/TUNING/BIKES/1000/GSXR1000R.DYN"
+local CH = 735.49875 -- W par cheval-vapeur
+
+local function prop(texte, nom)
+  local v = texte:match('<prop name="' .. nom:gsub("%p", "%%%0") .. '" value="([^"]*)"')
+  if not v then error(DYN .. " : propriété introuvable : " .. nom) end
+  return v
+end
+
+local function puissance(ttm, o)
+  ttm.fichiers.modifier(DYN, function(texte)
+    local omega = tonumber(prop(texte, "Engine Max Omega (rad/s)"))
+    local couple = tonumber(prop(texte, "Engine Peak torque"))
+    local n = tonumber(prop(texte, "Engine torque curve length"))
+    local pic = 0
+    for i = 1, n do
+      local x, y = prop(texte, "Engine torque curve P" .. i):match("^([%d.]+);([%d.]+)$")
+      pic = math.max(pic, tonumber(x) * tonumber(y))
+    end
+    local avant = pic * omega * couple / CH
+    local apres = avant + o.puissance_bonus
+    local nouveau = couple * apres / avant
+    local resultat, remplaces = texte:gsub('(<prop name="Engine Peak torque" value=")[^"]*"',
+      function(debut) return debut .. string.format("%.1f", nouveau) .. '"' end)
+    if remplaces ~= 1 then error(DYN .. " : Engine Peak torque trouvé " .. remplaces .. " fois") end
+    ttm.journal("puissance : %.0f -> %.0f ch, couple %.1f -> %.1f Nm", avant, apres, couple, nouveau)
+    return resultat
+  end)
+end
+
+-- Jour : le PLM principal de fichiers/ est réglé pour la nuit ; donnees/ en contient une copie
+-- identique (tracé, lumières, trafic) avec les réglages d'heure d'origine du jeu.
+local PLM = "WIN32/LEVELS/IOM_SNAEFELL/IOM_SNAEFELL.PLM"
+local function jour(ttm)
+  local plm = ttm.donnees("IOM_SNAEFELL_JOUR.PLM")
+  ttm.fichiers.modifier(PLM, function() return plm end)
+  ttm.journal("jour : %s remplace (%d octets)", PLM, #plm)
+end
+
 return {
   installer = function(ttm)
     local o = ttm.options
+    if not o.nuit then jour(ttm) end
     if o.livree then livree(ttm, o) end
     if o.phare then phare(ttm, o) end
     if o.pilote_noir then pilotes_noirs(ttm, o) end
+    if o.puissance_bonus > 0 then puissance(ttm, o) end
   end,
 }
